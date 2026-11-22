@@ -101,6 +101,8 @@ export interface Api {
   convertedUrl(p: Photo): string;
   openInEditor(ids: number[]): Promise<string>;
   reveal(id: number): Promise<void>;
+  /** Why a photo can't be shown, in words; null when it opens after all. */
+  photoProblem(id: number): Promise<string | null>;
   openDefault(id: number): Promise<void>;
   saveSettings(settings: Settings): Promise<void>;
   backupStatus(): Promise<BackupStatus>;
@@ -241,6 +243,7 @@ function tauriApi(): Api {
     convertedUrl: (p) => `${base}/v/${p.id}?v=${p.mtime}`,
     openInEditor: (ids) => invoke('open_in_editor', { ids }),
     reveal: (id) => invoke('reveal', { id }),
+    photoProblem: (id) => invoke('photo_problem', { id }),
     openDefault: (id) => invoke('open_default', { id }),
     saveSettings: (settings) => invoke('save_settings', { settings }),
     suggestInboxes: () => invoke('suggest_inboxes'),

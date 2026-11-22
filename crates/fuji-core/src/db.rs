@@ -269,6 +269,27 @@ pub(crate) struct Settle {
 /// only to the second or two: exFAT and FAT, and some network shares.
 const RACY_MS: i64 = 3000;
 
+/// `IMG_4799.JPG` → ("IMG", 4799): a camera's or phone's numbered name.
+/// iPhone edited copies (`IMG_E4799`) and app copies (`IMG_4799 (1)`) are
+/// numbered with their original.
+fn sequence_number(name: &str) -> Option<(String, i64)> {
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    let stem = stem.split(" (").next().unwrap_or(stem);
+    let letters: String = stem
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    if letters.is_empty() || letters.len() > 5 {
+        return None;
+    }
+    let rest = stem[letters.len()..].trim_start_matches('_');
+    let rest = rest.strip_prefix('E').unwrap_or(rest);
+    if !(3..=6).contains(&rest.len()) || !rest.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some((letters.to_ascii_uppercase(), rest.parse().ok()?))
+}
+
 pub(crate) fn unix_now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -487,6 +508,109 @@ impl Library {
         }
         tx.commit()?;
         Ok(better.len())
+    }
+
+    /// Photos dated by their file's time alone (the day they were copied or
+    /// synced): the date written into the file itself, where it has one
+    /// that the first look missed. Reads each such photo's first megabyte.
+    /// Returns how many were re-dated.
+    pub fn redate_from_files(&self, source_id: i64) -> Result<usize, Error> {
+        let undated: Vec<(i64, String)> = {
+            let conn = self.conn.lock();
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, path FROM photos
+                 WHERE source_id = ?1 AND taken_at = mtime AND kind <> 'video'",
+            )?;
+            stmt.query_map([source_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?
+        };
+        let better: Vec<(i64, i64)> = undated
+            .into_iter()
+            .filter_map(|(id, path)| Some((id, crate::meta::embedded_date(Path::new(&path))?)))
+            .collect();
+        self.set_dates(&better)
+    }
+
+    /// Photos still dated by their file's time, named in a camera's or
+    /// phone's numbered sequence (IMG_4799, DSCF0012), between neighbours
+    /// that know their dates: dated between them. An iPhone's screenshots,
+    /// saved pictures and edited copies are numbered in the same run as its
+    /// photos, so IMG_4800 between IMG_4799 (2pm) and IMG_4801 (3pm) was
+    /// made that afternoon, not the day it was synced. Returns how many.
+    pub fn redate_from_neighbours(&self, source_id: i64) -> Result<usize, Error> {
+        /// How far along the sequence a neighbour may be.
+        const REACH: i64 = 25;
+        let rows: Vec<(i64, String, String, i64, i64)> = {
+            let conn = self.conn.lock();
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, folder, name, taken_at, mtime FROM photos WHERE source_id = ?1",
+            )?;
+            stmt.query_map([source_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<Result<_, _>>()?
+        };
+        // (folder, prefix) → number → date, for the photos that know theirs.
+        let mut known: HashMap<(String, String), std::collections::BTreeMap<i64, i64>> =
+            HashMap::new();
+        let mut undated = Vec::new();
+        for (id, folder, name, taken_at, mtime) in rows {
+            let Some((prefix, n)) = sequence_number(&name) else {
+                continue;
+            };
+            if taken_at == mtime {
+                undated.push((id, (folder, prefix), n));
+            } else {
+                known
+                    .entry((folder, prefix))
+                    .or_default()
+                    .entry(n)
+                    .or_insert(taken_at);
+            }
+        }
+        let better: Vec<(i64, i64)> = undated
+            .into_iter()
+            .filter_map(|(id, key, n)| {
+                let run = known.get(&key)?;
+                let before = run.range(n - REACH..n).next_back();
+                let after = run.range(n + 1..=n + REACH).next();
+                let t = match (before, after) {
+                    (Some((&a, &ta)), Some((&b, &tb))) if ta <= tb => {
+                        ta + (tb - ta) * (n - a) / (b - a)
+                    }
+                    // Out of order (a clock changed): the nearer one.
+                    (Some((&a, &ta)), Some((&b, &tb))) => {
+                        if n - a <= b - n {
+                            ta
+                        } else {
+                            tb
+                        }
+                    }
+                    // One side only: only right next to it.
+                    (Some((&a, &ta)), None) if n - a <= 3 => ta,
+                    (None, Some((&b, &tb))) if b - n <= 3 => tb,
+                    _ => return None,
+                };
+                Some((id, t))
+            })
+            .collect();
+        self.set_dates(&better)
+    }
+
+    fn set_dates(&self, dates: &[(i64, i64)]) -> Result<usize, Error> {
+        if dates.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached("UPDATE photos SET taken_at = ?2 WHERE id = ?1")?;
+            for (id, t) in dates {
+                stmt.execute(params![id, t])?;
+            }
+        }
+        tx.commit()?;
+        Ok(dates.len())
     }
 
     /// Inserts or refreshes files. User data (rating, flag, label) survives.
@@ -1931,5 +2055,67 @@ mod racy_tests {
         assert_eq!(settled_time(1_700_000_002_417, now), 1_700_000_002_417);
         // No sidecar.
         assert_eq!(settled_time(0, now), 0);
+    }
+}
+
+#[cfg(test)]
+mod neighbour_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn undated_photos_take_their_neighbours_dates() {
+        assert_eq!(sequence_number("IMG_4799.JPG"), Some(("IMG".into(), 4799)));
+        assert_eq!(
+            sequence_number("IMG_E4799.HEIC"),
+            Some(("IMG".into(), 4799))
+        );
+        assert_eq!(
+            sequence_number("IMG_4799 (1).png"),
+            Some(("IMG".into(), 4799))
+        );
+        assert_eq!(sequence_number("DSCF0012.RAF"), Some(("DSCF".into(), 12)));
+        assert_eq!(sequence_number("cachedImage.png"), None);
+        assert_eq!(sequence_number("joined_video_b2020a.MP4"), None);
+
+        let lib = Library::open_in_memory().unwrap();
+        let src = lib.add_source(Path::new("/lib")).unwrap();
+        let synced = 1_800_000_000; // the day iCloud copied them
+        let photo = |name: &str, taken_at: Option<i64>| NewPhoto {
+            path: PathBuf::from(format!("/lib/{name}")),
+            kind: Kind::Jpeg,
+            size: 1,
+            mtime: synced,
+            meta: crate::meta::PhotoMeta {
+                taken_at: Some(taken_at.unwrap_or(synced)),
+                ..Default::default()
+            },
+            place: None,
+        };
+        let (two, three) = (1_600_000_000 + 14 * 3600, 1_600_000_000 + 15 * 3600);
+        lib.upsert(
+            src.id,
+            &[
+                photo("IMG_4799.JPG", Some(two)),
+                photo("IMG_4800.PNG", None),
+                photo("IMG_4801.JPG", Some(three)),
+                photo("IMG_4900.PNG", None),
+                photo("cachedImage.png", None),
+            ],
+        )
+        .unwrap();
+        assert_eq!(lib.redate_from_neighbours(src.id).unwrap(), 1);
+        let when = |name: &str| {
+            lib.photos()
+                .unwrap()
+                .into_iter()
+                .find(|p| p.name == name)
+                .unwrap()
+                .taken_at
+        };
+        assert_eq!(when("IMG_4800.PNG"), Some(two + (three - two) / 2));
+        // Too far from any dated neighbour, or no number: as it was.
+        assert_eq!(when("IMG_4900.PNG"), Some(synced));
+        assert_eq!(when("cachedImage.png"), Some(synced));
     }
 }

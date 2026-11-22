@@ -605,7 +605,9 @@ fn discard_photos(state: &AppState, ids: &[i64]) -> CmdResult<Deleted> {
             .unwrap_or_default();
         let source = sources.iter().find(|s| s.id == info.source_id);
         let (Some(source), false) = (source, state.reach.is_offline(info.source_id)) else {
-            deleted.failed.push(name);
+            deleted
+                .failed
+                .push(format!("{name} (its folder can't be reached)"));
             continue;
         };
         let root = Path::new(&source.path);
@@ -615,18 +617,36 @@ fn discard_photos(state: &AppState, ids: &[i64]) -> CmdResult<Deleted> {
             .into_iter()
             .filter(|f| f.exists())
             .collect();
+        let to_folder = || {
+            files
+                .iter()
+                .filter(|f| f.exists())
+                .try_for_each(|f| discard::to_trash_folder(root, f).map(drop))
+                .map(|()| discard::trash_dir(root).display().to_string())
+                .map_err(err)
+        };
         let result = if files.is_empty() {
             Ok("nowhere".to_owned()) // already gone
         } else if recycles(root) {
             trash::delete_all(&files)
                 .map(|()| "the Recycle Bin".to_owned())
-                .map_err(err)
+                .or_else(|e| {
+                    // The Recycle Bin turned it down (a read-only file, one
+                    // OneDrive or iCloud holds, a very long path): the library
+                    // folder's own trash still keeps it to bring back.
+                    log::warn!(
+                        "the Recycle Bin wouldn't take {} ({e}); using the library folder's trash",
+                        info.path.display()
+                    );
+                    for f in &files {
+                        make_writable(f);
+                    }
+                    trash::delete_all(&files)
+                        .map(|()| "the Recycle Bin".to_owned())
+                        .or_else(|_| to_folder())
+                })
         } else {
-            files
-                .iter()
-                .try_for_each(|f| discard::to_trash_folder(root, f).map(drop))
-                .map(|()| discard::trash_dir(root).display().to_string())
-                .map_err(err)
+            to_folder()
         };
         match result {
             Ok(place) => {
@@ -637,7 +657,7 @@ fn discard_photos(state: &AppState, ids: &[i64]) -> CmdResult<Deleted> {
             }
             Err(e) => {
                 log::warn!("couldn't delete {}: {e}", info.path.display());
-                deleted.failed.push(name);
+                deleted.failed.push(format!("{name} ({e})"));
             }
         }
     }
@@ -649,6 +669,18 @@ fn discard_photos(state: &AppState, ids: &[i64]) -> CmdResult<Deleted> {
         deleted.failed.len()
     );
     Ok(deleted)
+}
+
+/// Clears a file's read-only mark, which stops it being deleted.
+fn make_writable(path: &Path) {
+    if let Ok(md) = std::fs::metadata(path) {
+        let mut perms = md.permissions();
+        if perms.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            perms.set_readonly(false);
+            let _ = std::fs::set_permissions(path, perms);
+        }
+    }
 }
 
 /// Whether Windows keeps files deleted from this folder in the Recycle Bin.
@@ -1018,6 +1050,29 @@ fn open_in_editor(state: Shared, ids: Vec<i64>) -> CmdResult<String> {
             Ok("default app".into())
         }
     }
+}
+
+/// Why a photo can't be shown, in words; None when it opens after all.
+#[tauri::command]
+async fn photo_problem(state: Shared<'_>, id: i64) -> CmdResult<Option<String>> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (path, kind, ..) = state.lib.file_of(id).map_err(err)?;
+        if state.reach.covers(&path) {
+            return Ok(Some("Its folder can't be reached right now.".to_owned()));
+        }
+        if !path.exists() {
+            return Ok(Some(
+                "The file isn't there any more (moved or deleted outside the app).".to_owned(),
+            ));
+        }
+        if kind == Kind::Video {
+            return Ok(None);
+        }
+        Ok(fuji_core::decode::diagnose(&path, kind))
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
@@ -1497,7 +1552,14 @@ async fn library_health(state: Shared<'_>, deep: bool) -> CmdResult<Health> {
         let settings = state.settings.read().clone();
         let (photos, sidecars_owed) = lib.counts().map_err(err)?;
         let level = state.level();
-        let pending = |todo: Result<Vec<i64>, fuji_core::Error>, mut failed: Vec<i64>| {
+        // Photos deleted since don't count.
+        let present = |ids: Vec<i64>| -> Vec<i64> {
+            ids.into_iter()
+                .filter(|&id| lib.file_of(id).is_ok())
+                .collect()
+        };
+        let pending = |todo: Result<Vec<i64>, fuji_core::Error>, failed: Vec<i64>| {
+            let mut failed = present(failed);
             let unreadable = failed.len();
             failed.truncate(LISTED);
             todo.map(|t| Pending {
@@ -1507,7 +1569,7 @@ async fn library_health(state: Shared<'_>, deep: bool) -> CmdResult<Health> {
             })
             .ok()
         };
-        let mut unshown_ids = protocol::failed_ids();
+        let mut unshown_ids = present(protocol::failed_ids());
         let unshown = unshown_ids.len();
         unshown_ids.truncate(LISTED);
         Ok(Health {
@@ -2180,6 +2242,7 @@ pub fn run() {
             drag_files,
             open_folder,
             open_log_folder,
+            photo_problem,
             close_window,
             log_note,
             recent_problems,

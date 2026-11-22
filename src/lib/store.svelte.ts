@@ -1530,6 +1530,7 @@ class Store {
       const items = g.ids.filter((id) => shown.has(id)).map((id) => this.byId.get(id)!);
       if (items.length < 2) return [];
       const extras = items.slice(1).map((p) => p.id);
+      const spare = this.#spares(items);
       const day = items[0].takenAt ? ` · ${formatDay(items[0].takenAt)}` : '';
       return [
         {
@@ -1537,10 +1538,37 @@ class Store {
           title: g.exact ? 'Identical copies' : 'Copies of the same picture',
           subtitle: `${plural(items.length, 'photo')}${day}`,
           items,
-          action: { label: extras.length === 1 ? 'Reject the extra' : `Reject the ${extras.length} extras`, run: () => this.flag(-1, extras) },
+          action: { label: spare.length === 1 ? 'Keep one, delete the other' : `Keep one, delete the other ${spare.length}`, run: () => this.deleteExtras(spare) },
+          second: { label: extras.length === 1 ? 'Reject the extra' : `Reject the ${extras.length} extras`, run: () => this.flag(-1, extras) },
         },
       ];
     });
+  }
+
+  /**
+   * A group's copies but the one marked KEEP, safe to delete: never one that
+   * would take the keeper with it (deleting a photo takes its RAW or Live
+   * Photo twin too).
+   */
+  #spares(items: Photo[]): number[] {
+    const keeper = items[0];
+    const keep = new Set([keeper.id, ...(keeper.pairId != null ? [keeper.pairId] : [])]);
+    return items.slice(1).filter((p) => !keep.has(p.id) && (p.pairId == null || !keep.has(p.pairId))).map((p) => p.id);
+  }
+
+  /** Every duplicate group's copies but the one marked KEEP. */
+  get allSpares(): number[] {
+    return this.collection.type === 'duplicates' ? this.sections.flatMap((s) => this.#spares(s.items)) : [];
+  }
+
+  /** Deletes duplicates (asked first; to the Recycle Bin), then looks again. */
+  async deleteExtras(ids: number[]) {
+    if (!ids.length) return;
+    await this.deletePhotos(ids, 'duplicate');
+    if (this.collection.type === 'duplicates') {
+      const gone = new Set(ids.filter((id) => !this.byId.has(id)));
+      this.duplicates = (this.duplicates ?? []).map((g) => ({ ...g, ids: g.ids.filter((id) => !gone.has(id)) })).filter((g) => g.ids.length > 1);
+    }
   }
 
   /** Rejects every duplicate but the keeper of each group. */

@@ -764,6 +764,7 @@ export function mockApi(): Api {
     openFolder: async () => {},
     openInEditor: async () => 'Photoshop',
     reveal: async () => {},
+    photoProblem: async () => 'The file is cut short: about 64 KB at the end is missing. It\'s a HEIC picture saved with a .jpg name. (1.2 MB)',
     openDefault: async () => {},
     async saveSettings(s) {
       settings = s;

@@ -33,6 +33,16 @@
     problems = problems ? null : await api.recentProblems().catch(() => []);
   }
 
+  /** Why each listed photo can't be shown, once asked. */
+  let why = $state<Record<number, string | null>>({});
+  function explain(ids: number[]) {
+    for (const id of ids) {
+      if (id in why) continue;
+      why[id] = '';
+      api.photoProblem(id).then((w) => (why[id] = w)).catch(() => (why[id] = null));
+    }
+  }
+
   /** Damaged for good: off to the trash (asked first, and undoable from there). */
   async function trash(ids: number[]) {
     await store.deletePhotos(ids, 'file');
@@ -130,10 +140,17 @@
         {@render row('ok', 'Every change is saved to the library', '')}
       {/if}
 
-      {#snippet which(key: string, ids: number[], total: number)}
+      {#snippet which(key: string, all: number[], total: number)}
+        {@const ids = all.filter((id) => store.byId.has(id))}
         {#if ids.length}
           <div class="which">
-            <button class="link" onclick={() => (open[key] = !open[key])}>{open[key] ? 'Hide them' : `Show which ${total === 1 ? 'photo' : 'photos'}`}</button>
+            <button
+              class="link"
+              onclick={() => {
+                open[key] = !open[key];
+                if (open[key]) explain(ids);
+              }}
+            >{open[key] ? 'Hide them' : `Show which ${total === 1 ? 'photo' : 'photos'}`}</button>
             {#if open[key]}
               <ul>
                 {#each ids as id (id)}
@@ -144,15 +161,14 @@
                       <span class="faint truncate" title={p.folder}>{p.folder}</span>
                       <button class="link" onclick={() => api.reveal(id).catch((e) => store.toast(String(e), 'error'))}>Show in folder</button>
                       <button class="link danger" title="Move this file to the trash" onclick={() => trash([id])}>Trash</button>
-                    {:else}
-                      <span class="faint">A photo that’s no longer in the library</span>
+                      {#if why[id]}<span class="why">{why[id]}</span>{:else if why[id] === null}<span class="why">It opens now: try again.</span>{/if}
                     {/if}
                   </li>
                 {/each}
                 {#if total > ids.length}<li class="faint">and {formatCount(total - ids.length)} more</li>{/if}
               </ul>
-              {#if ids.filter((id) => store.byId.has(id)).length > 1}
-                <button class="link danger" onclick={() => trash(ids.filter((id) => store.byId.has(id)))}>Move all {ids.filter((id) => store.byId.has(id)).length} to the trash…</button>
+              {#if ids.length > 1}
+                <button class="link danger" onclick={() => trash(ids)}>Move all {ids.length} to the trash…</button>
               {/if}
             {/if}
           </div>
@@ -379,9 +395,15 @@
   }
   .which li {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
-    padding: 2px 0;
+    gap: 2px 8px;
+    padding: 3px 0;
+  }
+  .which .why {
+    flex-basis: 100%;
+    color: var(--text-2);
+    line-height: 1.4;
   }
   .which li .truncate {
     flex: 1;

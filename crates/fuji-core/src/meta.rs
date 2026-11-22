@@ -63,6 +63,68 @@ pub fn utc_offset(s: &str) -> Option<i32> {
 /// Reads metadata touching as few bytes as possible: for JPEG the reader stops
 /// at the APP1 segment, for RAF only the header and the preview's EXIF.
 pub fn read(path: &Path, kind: Kind) -> Result<PhotoMeta, Error> {
+    let mut meta = read_tags(path, kind)?;
+    if meta.taken_at.is_none() && kind != Kind::Video {
+        // No EXIF date: screenshots, pictures saved from apps and edits
+        // often carry one in their XMP instead.
+        meta.taken_at = embedded_date(path);
+    }
+    Ok(meta)
+}
+
+/// The date a picture was taken or made, from the XMP written into the file
+/// (iPhone screenshots, pictures saved from apps, Photoshop and Lightroom
+/// exports), as camera-clock seconds.
+pub fn embedded_date(path: &Path) -> Option<i64> {
+    let mut head = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(1 << 20)
+        .read_to_end(&mut head)
+        .ok()?;
+    xmp_date(&head)
+}
+
+fn xmp_date(bytes: &[u8]) -> Option<i64> {
+    const KEYS: [&str; 6] = [
+        "exif:DateTimeOriginal",
+        "photoshop:DateCreated",
+        "xmp:CreateDate",
+        "xap:CreateDate",
+        "exif:DateTimeDigitized",
+        "xmp:ModifyDate",
+    ];
+    let text = String::from_utf8_lossy(bytes);
+    KEYS.iter().find_map(|key| {
+        // As an attribute, key="2023-05-01T12:34:56", or an element.
+        [format!("{key}=\""), format!("{key}='"), format!("<{key}>")]
+            .iter()
+            .find_map(|open| {
+                let at = text.find(open.as_str())? + open.len();
+                xmp_datetime(text.get(at..at + 40).unwrap_or(&text[at..]))
+            })
+    })
+}
+
+/// `2023-05-01T12:34:56.123+01:00`, `2023-05-01T12:34`, `2023-05-01` → the
+/// clock time it says, as naive seconds.
+fn xmp_datetime(s: &str) -> Option<i64> {
+    let s = s.trim();
+    let date = chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()?;
+    let time = s
+        .get(11..19)
+        .and_then(|t| chrono::NaiveTime::parse_from_str(t, "%H:%M:%S").ok())
+        .or_else(|| {
+            s.get(11..16)
+                .and_then(|t| chrono::NaiveTime::parse_from_str(t, "%H:%M").ok())
+        })
+        .unwrap_or_default();
+    (1970..2200)
+        .contains(&chrono::Datelike::year(&date))
+        .then(|| date.and_time(time).and_utc().timestamp())
+}
+
+fn read_tags(path: &Path, kind: Kind) -> Result<PhotoMeta, Error> {
     match kind {
         Kind::Raf => {
             // EXIF and the frame header live in the first few hundred KB of the
@@ -408,5 +470,33 @@ mod offset_tests {
         assert_eq!(utc_offset("+9"), None);
         assert_eq!(utc_offset("   :  "), None);
         assert_eq!(utc_offset("+25:00"), None);
+    }
+}
+
+#[cfg(test)]
+mod xmp_date_tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_found_in_xmp() {
+        let at = |y, mo, d, h, mi, se| {
+            chrono::NaiveDate::from_ymd_opt(y, mo, d)
+                .unwrap()
+                .and_hms_opt(h, mi, se)
+                .unwrap()
+                .and_utc()
+                .timestamp()
+        };
+        // An iPhone screenshot's XMP.
+        let shot = br#"<x:xmpmeta><rdf:Description photoshop:DateCreated="2024-07-04T18:22:05.512-04:00" exif:UserComment="Screenshot"/></x:xmpmeta>"#;
+        assert_eq!(xmp_date(shot), Some(at(2024, 7, 4, 18, 22, 5)));
+        let element = b"<exif:DateTimeOriginal>2021-12-27T13:03</exif:DateTimeOriginal>";
+        assert_eq!(xmp_date(element), Some(at(2021, 12, 27, 13, 3, 0)));
+        assert_eq!(
+            xmp_date(b"<xmp:CreateDate>2019-03-02</xmp:CreateDate>"),
+            Some(at(2019, 3, 2, 0, 0, 0))
+        );
+        assert_eq!(xmp_date(b"no dates here"), None);
+        assert_eq!(xmp_date(br#"xmp:CreateDate="0000-00-00""#), None);
     }
 }

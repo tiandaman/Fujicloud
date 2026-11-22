@@ -142,6 +142,11 @@
         <button class="btn small" title="In every group, reject all but the photo marked KEEP" onclick={() => store.rejectExtras()}>
           <Icon name="x" size={13} /> <span class="label">Reject all extras</span>
         </button>
+        {#if store.allSpares.length}
+          <button class="btn danger small" title="In every group, keep the photo marked KEEP and move the rest to the Recycle Bin" onclick={() => store.deleteExtras(store.allSpares)}>
+            <Icon name="trash" size={13} /> <span class="label">Keep the KEEPs, delete {store.allSpares.length} extras…</span>
+          </button>
+        {/if}
       {/if}
     {/if}
     {#if store.collection.type === 'cleanup'}

@@ -65,6 +65,108 @@ pub fn image_at(path: &Path, kind: Kind, long_edge: u32) -> Result<Rgb, Error> {
     }
 }
 
+/// Why a photo can't be shown, in words: what the file really holds, and
+/// what's wrong with it. None when it opens after all.
+pub fn diagnose(path: &Path, kind: Kind) -> Option<String> {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => return Some(format!("The file can't be read: {e}.")),
+    };
+    let size = describe_size(bytes.len() as u64);
+    if bytes.is_empty() {
+        return Some("The file is empty (0 bytes): nothing was ever saved in it.".into());
+    }
+    if bytes.iter().all(|&b| b == 0) {
+        return Some(format!(
+            "The file is {size} of nothing (all zeros): it was never finished saving or downloading. \
+             This happens to cloud copies (OneDrive, iCloud) that didn't finish."
+        ));
+    }
+    let is = if is_jpeg(&bytes) {
+        "JPEG"
+    } else {
+        match disguise(&bytes) {
+            Some(Disguise::Heif) => "HEIC",
+            Some(Disguise::Png) => "PNG",
+            None if bytes.starts_with(b"RIFF") => "WebP or other RIFF",
+            None if bytes.starts_with(b"GIF8") => "GIF",
+            None => "",
+        }
+    };
+    let named = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_uppercase();
+    let renamed = match (is, named.as_str()) {
+        ("", _) => String::new(),
+        ("JPEG", "JPG" | "JPEG") | ("HEIC", "HEIC" | "HEIF") | ("PNG", "PNG") => String::new(),
+        (is, named) => format!(
+            " It's a {is} picture saved with a .{} name.",
+            named.to_lowercase()
+        ),
+    };
+    let problem = match is {
+        "JPEG" => match crate::thumbs::decode_scaled(&bytes, 512) {
+            Ok(_) => return None,
+            Err(e) => {
+                let ended = bytes.windows(2).rev().take(4096).any(|w| w == [0xFF, 0xD9]);
+                if ended {
+                    format!("The picture data is damaged ({e}).")
+                } else {
+                    "The file is cut short: the end of the picture is missing.".into()
+                }
+            }
+        },
+        "HEIC" => match heif(&bytes) {
+            Ok(_) => return None,
+            Err(e) => {
+                let e = e.to_string();
+                if e.contains("truncated") {
+                    let missing = e
+                        .split("needed ")
+                        .nth(1)
+                        .and_then(|r| r.split(' ').next())
+                        .and_then(|n| n.parse::<u64>().ok());
+                    match missing {
+                        Some(n) => format!(
+                            "The file is cut short: about {} at the end is missing.",
+                            describe_size(n)
+                        ),
+                        None => "The file is cut short: the end of the picture is missing.".into(),
+                    }
+                } else {
+                    format!("The picture data is damaged ({e}).")
+                }
+            }
+        },
+        "PNG" => match png(&bytes) {
+            Ok(_) => return None,
+            Err(e) => format!("The picture data is damaged ({e})."),
+        },
+        "" => {
+            let _ = kind;
+            "It isn't a picture this app knows: the start of the file isn't a JPEG, HEIC or PNG."
+                .into()
+        }
+        other => format!("It's a {other} file, which this app can't open."),
+    };
+    let preview = if embedded_jpeg(&bytes).is_some() {
+        " The small preview inside it can still be shown."
+    } else {
+        ""
+    };
+    Some(format!("{problem}{renamed}{preview} ({size})"))
+}
+
+fn describe_size(n: u64) -> String {
+    match n {
+        n if n >= 1 << 20 => format!("{:.1} MB", n as f64 / (1u64 << 20) as f64),
+        n if n >= 1 << 10 => format!("{} KB", n >> 10),
+        n => format!("{n} bytes"),
+    }
+}
+
 /// Where the largest JPEG picture embedded in `bytes` starts (EXIF
 /// thumbnails, RAW and DNG previews), if one decodes. The file's own start
 /// is skipped: this is for when the file itself couldn't be read.
@@ -951,5 +1053,40 @@ mod tests {
         let mut srgb = vec![10, 20, 30];
         to_srgb(&mut srgb, b"not a profile");
         assert_eq!(srgb, vec![10, 20, 30]);
+    }
+}
+
+#[cfg(test)]
+mod diagnose_tests {
+    use super::*;
+
+    #[test]
+    fn damaged_files_are_described() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            diagnose(&p, Kind::Jpeg)
+        };
+        assert!(file("a.jpg", b"").unwrap().contains("empty"));
+        assert!(file("b.jpg", &[0; 5000]).unwrap().contains("all zeros"));
+        assert!(
+            file("c.jpg", b"hello there")
+                .unwrap()
+                .contains("isn't a picture")
+        );
+        let good = crate::thumbs::render_rgb_all(Rgb {
+            data: (0..64 * 48 * 3).map(|i| (i % 200) as u8).collect(),
+            width: 64,
+            height: 48,
+        })
+        .unwrap()
+        .preview
+        .jpeg;
+        assert_eq!(file("d.jpg", &good), None);
+        let cut = file("e.jpg", &good[..good.len() / 3]).unwrap();
+        assert!(cut.contains("cut short"), "{cut}");
+        let named = file("f.png", &good);
+        assert_eq!(named, None, "a JPEG called .png opens");
     }
 }

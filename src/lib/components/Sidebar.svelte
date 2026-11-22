@@ -9,7 +9,36 @@
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
-  let open = $state({ recipes: true, films: true, countries: true, cameras: true, lenses: false });
+  type Fold = 'library' | 'sources' | 'albums' | 'people' | 'pets' | 'recipes' | 'films' | 'countries' | 'cameras' | 'lenses';
+  const FOLDS_KEY = 'fujicloud.sidebar.open';
+  /** Which sections are open; remembered on this PC. */
+  let open = $state<Record<Fold, boolean>>({
+    library: true,
+    sources: true,
+    albums: true,
+    people: true,
+    pets: true,
+    recipes: true,
+    films: true,
+    countries: true,
+    cameras: true,
+    lenses: false,
+    ...(() => {
+      try {
+        return JSON.parse(localStorage.getItem(FOLDS_KEY) ?? '{}');
+      } catch {
+        return {};
+      }
+    })(),
+  });
+  function toggle(key: Fold) {
+    open[key] = !open[key];
+    try {
+      localStorage.setItem(FOLDS_KEY, JSON.stringify(open));
+    } catch {
+      // Not remembered this time; still folds.
+    }
+  }
   let moreRecipes = $state(false);
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
@@ -159,11 +188,14 @@
   </div>
 {/snippet}
 
-{#snippet group(key: 'recipes' | 'films' | 'countries' | 'cameras' | 'lenses', title: string)}
-  <button class="heading" onclick={() => (open[key] = !open[key])}>
-    {title}
-    <span class="chev" class:open={open[key]}><Icon name="next" size={11} stroke={2.4} /></span>
-  </button>
+{#snippet group(key: Fold, title: string, extra?: Snippet)}
+  <div class="heading">
+    <button class="fold" aria-expanded={open[key]} title={open[key] ? `Fold ${title}` : `Show ${title}`} onclick={() => toggle(key)}>
+      {title}
+      <span class="chev" class:open={open[key]}><Icon name="next" size={11} stroke={2.4} /></span>
+    </button>
+    {@render extra?.()}
+  </div>
 {/snippet}
 
 <nav class="sidebar">
@@ -177,16 +209,17 @@
   </div>
 
   <div class="scroll">
-    <div class="heading static">Library</div>
+    {@render group('library', 'Library')}
+    {#if open.library}
     {#each library as l (l.label)}
       {#snippet lead()}<span class="ico"><Icon name={l.icon} size={16} /></span>{/snippet}
       {@render item(l.c, l.label, l.count(), lead)}
     {/each}
+    {/if}
 
-    <div class="heading static">
-      Sources
-      <button class="add" title="Add folder or network drive" onclick={addFolder}><Icon name="plus" size={14} stroke={2} /></button>
-    </div>
+    {#snippet sourcesExtra()}<button class="add" title="Add folder or network drive" onclick={addFolder}><Icon name="plus" size={14} stroke={2} /></button>{/snippet}
+    {@render group('sources', 'Sources', sourcesExtra)}
+    {#if open.sources}
     {#each store.sources as s (s.id)}
       <div
         oncontextmenu={(e) => sourceMenu(e, s.id)}
@@ -204,10 +237,11 @@
         <span class="label">Add a folder…</span>
       </button>
     {/if}
-    <div class="heading static">
-      Albums
-      <button class="add" title="New album" onclick={() => startNaming('new')}><Icon name="plus" size={14} stroke={2} /></button>
-    </div>
+    {/if}
+
+    {#snippet albumsExtra()}<button class="add" title="New album" onclick={() => startNaming('new')}><Icon name="plus" size={14} stroke={2} /></button>{/snippet}
+    {@render group('albums', 'Albums', albumsExtra)}
+    {#if open.albums}
     {#each store.albums as a (a.id)}
       {#if naming === a.id}
         {@render nameInput()}
@@ -226,11 +260,11 @@
         <span class="label">New album…</span>
       </button>
     {/if}
+    {/if}
 
-    <div class="heading static">
-      People
-      {#if toName && store.faces?.enabled}<span class="to-name" title="Groups of faces waiting for a name">{toName} to name</span>{/if}
-    </div>
+    {#snippet peopleExtra()}{#if toName && store.faces?.enabled}<span class="to-name" title="Groups of faces waiting for a name">{toName} to name</span>{/if}{/snippet}
+    {@render group('people', 'People', peopleExtra)}
+    {#if open.people}
     {#snippet peopleLead()}<span class="ico"><Icon name="people" size={16} /></span>{/snippet}
     {@render item({ type: 'people' }, store.faces?.enabled ? 'Everyone' : 'Find people…', store.faces?.enabled ? named.length : null, peopleLead)}
     {#each named.slice(0, 8) as p (p.id)}
@@ -239,11 +273,11 @@
         {@render item({ type: 'person', id: p.id }, p.name!, p.photoIds.length, lead)}
       </div>
     {/each}
+    {/if}
 
-    <div class="heading static">
-      Pets
-      {#if petsToName && store.petStatus?.enabled}<span class="to-name" title="Pets waiting for a name">{petsToName} to name</span>{/if}
-    </div>
+    {#snippet petsExtra()}{#if petsToName && store.petStatus?.enabled}<span class="to-name" title="Pets waiting for a name">{petsToName} to name</span>{/if}{/snippet}
+    {@render group('pets', 'Pets', petsExtra)}
+    {#if open.pets}
     {#snippet petsLead()}<span class="ico"><Icon name="paw" size={16} /></span>{/snippet}
     {@render item({ type: 'pets' }, store.petStatus?.enabled ? 'All pets' : 'Find pets…', store.petStatus?.enabled ? namedPets.length : null, petsLead)}
     {#each namedPets.slice(0, 8) as p (p.id)}
@@ -252,6 +286,7 @@
         {@render item({ type: 'person', id: p.id }, p.name!, p.photoIds.length, lead)}
       </div>
     {/each}
+    {/if}
 
     {#if store.recipes.length}
       {@render group('recipes', 'Recipes')}
@@ -457,11 +492,30 @@
     color: var(--text-3);
     letter-spacing: 0.02em;
   }
-  .heading.static:first-child {
-    margin-top: 2px;
+  .heading .fold {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
   }
-  button.heading:hover {
+  .heading .fold:hover {
     color: var(--text-2);
+  }
+  .heading .fold .chev {
+    margin-left: auto;
+  }
+  .heading:first-child {
+    margin-top: 2px;
   }
   .chev {
     display: grid;

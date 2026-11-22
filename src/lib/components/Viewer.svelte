@@ -75,6 +75,14 @@
     endStream();
   }
 
+  /** A photo that can't be shown: why, in words, once looked into. */
+  let broken = $state<{ id: number; why: string | null } | null>(null);
+  async function unshowable(p: Photo) {
+    broken = { id: p.id, why: null };
+    const why = await api.photoProblem(p.id).catch(() => null);
+    if (broken?.id === p.id) broken = { id: p.id, why: why ?? 'It couldn’t be opened. Try again in a moment.' };
+  }
+
   /** What the player said was wrong, for the log and the card. */
   function playerError(e?: Event) {
     const err = (e?.currentTarget as HTMLVideoElement | undefined)?.error;
@@ -286,6 +294,7 @@
       playingLive = false;
       movieFailed = false;
       movieWhy = '';
+      broken = null;
       turned = false;
       endStream();
       for (const d of [1, -1, 2]) {
@@ -478,7 +487,13 @@
         ontransitionend={() => (smooth = false)}
       >
         {#key id}
-          <img class="layer base" src={api.thumbUrl(photo)} alt="" draggable="false" />
+          <img
+            class="layer base"
+            src={api.thumbUrl(photo)}
+            alt=""
+            draggable="false"
+            onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+          />
           {#if photo.kind === 'video'}
             <!-- Home movies have no captions. -->
             <!-- svelte-ignore a11y_media_has_caption -->
@@ -502,7 +517,18 @@
               onerror={(e) => cannotPlay(photo, e)}
             ></video>
           {:else}
-            <img class="layer" src={api.previewUrl(photo)} alt={photo.name} draggable="false" decoding="async" use:fadeIn />
+            <img
+              class="layer"
+              src={api.previewUrl(photo)}
+              alt={photo.name}
+              draggable="false"
+              decoding="async"
+              use:fadeIn
+              onerror={(e) => {
+                (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                unshowable(photo);
+              }}
+            />
             {#if wantOriginal && (photo.kind === 'jpeg' || photo.kind === 'raf' || photo.kind === 'png')}
               <img class="layer" src={api.originalUrl(photo)} alt="" draggable="false" decoding="async" use:fadeIn />
             {/if}
@@ -543,6 +569,19 @@
             : "It's in a format the window can't play (iPhone HEVC), so it's being converted, once."}
         </p>
         <div class="convert"><i style:width="{Math.max(4, converting.progress * 100)}%"></i></div>
+      </div>
+    </div>
+  {:else if photo && broken?.id === photo.id}
+    <div class="movie-failed" style:width="{stageW}px">
+      <div>
+        <strong>This photo can’t be shown</strong>
+        <p class="muted">{broken.why ?? 'Looking into why…'}</p>
+        <div class="actions">
+          <button class="btn" onclick={() => api.reveal(photo.id).catch((e) => store.toast(String(e), 'error'))}>
+            <Icon name="reveal" size={14} /> Show in folder
+          </button>
+          <button class="btn danger" onclick={() => store.deletePhotos([photo.id])}><Icon name="trash" size={14} /> Delete</button>
+        </div>
       </div>
     </div>
   {:else if photo && movieFailed}
@@ -611,6 +650,9 @@
           <Icon name="export" size={17} />
         </button>
         <span class="sep"></span>
+        <button class="icon-btn" title="Delete (Del)" onclick={() => store.deletePhotos([photo.id])}>
+          <Icon name="trash" size={17} />
+        </button>
         <button class="icon-btn" title="Zoom (Z)" onclick={() => toggleZoom()}><Icon name="search" size={17} /></button>
         <button class="icon-btn" class:on={store.showInfo} title="Info (I)" onclick={() => (store.showInfo = !store.showInfo)}>
           <Icon name="info" size={17} />
@@ -758,6 +800,11 @@
     box-shadow: var(--shadow-lg);
     text-align: center;
     pointer-events: auto;
+  }
+  .movie-failed .actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
   }
   .movie-failed .why {
     max-height: 5.6em;

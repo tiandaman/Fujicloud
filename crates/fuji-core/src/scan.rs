@@ -149,8 +149,24 @@ pub fn scan_source(
         let n = done.fetch_add(chunk.len(), Ordering::Relaxed) + chunk.len();
         report(Phase::Reading, n, total);
     }
-    // Photos indexed before folder dates were read.
-    let redated = lib.redate_from_names(source.id, &root)?;
+    // Photos dated only by when they were copied or synced: a date in the
+    // file the first look missed (once a run: it reads files), else their
+    // name's or folder's, else their numbered neighbours'.
+    static LOOKED: std::sync::Mutex<Vec<i64>> = std::sync::Mutex::new(Vec::new());
+    let first_look = {
+        let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
+        let first = !looked.contains(&source.id);
+        looked.push(source.id);
+        first
+    };
+    let from_files = if first_look {
+        lib.redate_from_files(source.id)?
+    } else {
+        0
+    };
+    let redated = from_files
+        + lib.redate_from_names(source.id, &root)?
+        + lib.redate_from_neighbours(source.id)?;
     if redated > 0 {
         log::info!("{redated} photos dated by their name or folder");
     }
