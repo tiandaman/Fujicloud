@@ -49,7 +49,10 @@ pub fn target(src: &Path, library: &Path) -> Result<Target, Error> {
     let mut dest = dir.join(name);
     let mut n = 1;
     while let Ok(existing) = fs::metadata(&dest) {
-        if existing.len() == md.len() {
+        // The same photo only if it's the same bytes: uncompressed RAFs
+        // from one camera are all exactly the same size, so a second card
+        // whose counter started again would otherwise never be copied.
+        if existing.len() == md.len() && same_content(src, &dest)? {
             return Ok(Target::Exists(dest));
         }
         // Same name, different file (the camera's counter wrapped around).
@@ -182,5 +185,34 @@ mod tests {
         };
         assert_eq!(dest.file_name().unwrap(), "DSCF0042_1.JPG");
         assert!(!part_path(&dest).exists());
+    }
+
+    /// A second card whose counter started again: the same name and the
+    /// same size (uncompressed RAFs all are), different photo. It's copied
+    /// alongside, never taken for the one already there.
+    #[test]
+    fn same_name_and_size_but_another_photo_is_still_copied() {
+        let dir = tempfile::tempdir().unwrap();
+        let (inbox, lib) = (dir.path().join("inbox"), dir.path().join("lib"));
+        fs::create_dir_all(&inbox).unwrap();
+        let src = inbox.join("DSCF0001.RAF");
+        let first = vec![7u8; 4096];
+        fs::write(&src, &first).unwrap();
+        let Target::New(a) = import(&src, &lib).unwrap() else {
+            panic!("first copy")
+        };
+        let mut second = first.clone();
+        second[100] = 8;
+        fs::write(&src, &second).unwrap();
+        let Target::New(b) = import(&src, &lib).unwrap() else {
+            panic!("the second card's photo was taken for the first")
+        };
+        assert_ne!(a, b);
+        assert_eq!(fs::read(&a).unwrap(), first);
+        assert_eq!(fs::read(&b).unwrap(), second);
+        // Bringing either in again copies nothing.
+        assert_eq!(import(&src, &lib).unwrap(), Target::Exists(b));
+        fs::write(&src, &first).unwrap();
+        assert_eq!(import(&src, &lib).unwrap(), Target::Exists(a));
     }
 }

@@ -255,6 +255,8 @@ export interface BackupStatus {
   damagedSide: ('library' | 'backup' | 'unknown')[];
   unreadable: string[];
   checkSame: number;
+  /** Damaged backup copies found and copied again from the library. */
+  checkRepaired?: number;
   /** Not in the backup yet (the next backup copies them). */
   checkWaiting: number;
 }

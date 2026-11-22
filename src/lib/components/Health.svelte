@@ -243,7 +243,9 @@
           {@render row(
             b.lastChecked ? 'ok' : 'off',
             b.lastChecked ? `Backup checked ${formatAgo(b.lastChecked)}: ${formatCount(b.checkSame)} photos the same in both places` : 'Backup not checked yet',
-            (b.checkWaiting ? `${plural(b.checkWaiting, 'photo')} not backed up yet. ` : '') + 'Checked every month: every photo and its copy are read back and compared.',
+            (b.checkRepaired ? `${formatCount(b.checkRepaired)} damaged backup ${b.checkRepaired === 1 ? 'copy' : 'copies'} put right from the library. ` : '') +
+              (b.checkWaiting ? `${plural(b.checkWaiting, 'photo')} not backed up yet. ` : '') +
+              'Checked every month: every photo and its copy are read back and compared, and a damaged backup copy is copied again.',
             { label: 'Check now', run: () => api.checkBackup() },
           )}
         {/if}

@@ -981,6 +981,71 @@ mod tests {
         );
     }
 
+    /// Three PCs on one library, as it's really used: a change made on any
+    /// one reaches the other two; a photo deleted on one leaves the others
+    /// (reviewing off); a PC that was away comes back to all of it, and
+    /// what it changed while away isn't lost.
+    #[test]
+    fn three_pcs_keep_in_step() {
+        let dir = shared_folder();
+        let (a, b, c) = (laptop(dir.path()), laptop(dir.path()), laptop(dir.path()));
+        let id = |lib: &Library| photo(lib, "IMG_0002.JPG").id;
+
+        a.set_rating(&[id(&a)], 3).unwrap();
+        save_sidecars(&a, &[id(&a)]).unwrap();
+        tick();
+        rescan(&b);
+        rescan(&c);
+        assert_eq!(photo(&b, "IMG_0002.JPG").rating, 3);
+        assert_eq!(photo(&c, "IMG_0002.JPG").rating, 3);
+
+        // C goes away. Meanwhile B picks it and A favourites it.
+        b.set_flag(&[id(&b)], 1).unwrap();
+        save_sidecars(&b, &[id(&b)]).unwrap();
+        tick();
+        rescan(&a);
+        a.set_favorite(&[id(&a)], true).unwrap();
+        save_sidecars(&a, &[id(&a)]).unwrap();
+        tick();
+        // C, away, gave it a label; it saves when it's back.
+        c.set_label(&[id(&c)], Some("Red")).unwrap();
+        tick();
+        save_sidecars(&c, &[id(&c)]).unwrap();
+        tick();
+        for lib in [&a, &b, &c] {
+            rescan(lib);
+        }
+        for (name, lib) in [("A", &a), ("B", &b), ("C", &c)] {
+            let p = photo(lib, "IMG_0002.JPG");
+            assert_eq!(
+                (p.rating, p.flag, p.favorite, p.label.as_deref()),
+                (3, 1, true, Some("Red")),
+                "{name}"
+            );
+        }
+
+        // A deletes the RAW+JPEG pair (to the library folder's trash).
+        let pair: Vec<i64> = a
+            .photos()
+            .unwrap()
+            .iter()
+            .filter(|p| p.name.starts_with("DSCF0001"))
+            .map(|p| p.id)
+            .collect();
+        for p in ["DSCF0001.JPG", "DSCF0001.RAF"] {
+            crate::discard::to_trash_folder(dir.path(), &dir.path().join(p)).unwrap();
+        }
+        a.remove_photos(&pair).unwrap();
+        assert_eq!(rescan(&b).removed, 2);
+        assert_eq!(rescan(&c).removed, 2);
+        assert!(
+            b.photos()
+                .unwrap()
+                .iter()
+                .all(|p| !p.name.starts_with("DSCF0001"))
+        );
+    }
+
     #[test]
     fn laptops_share_ratings_picks_favourites_and_albums() {
         let dir = shared_folder();

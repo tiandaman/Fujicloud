@@ -199,6 +199,18 @@ pub struct Check {
     /// Photos not in the backup yet, or changed since (the next backup
     /// copies them).
     pub waiting: usize,
+    /// Backup copies found damaged and copied again from the library (the
+    /// damaged one kept beside it as `<name>.damaged`).
+    pub repaired: Vec<PathBuf>,
+}
+
+/// Replaces a damaged backup copy with a fresh one from the library,
+/// keeping the damaged file beside it in case it's wanted.
+pub fn repair(job: &Job) -> Result<(), Error> {
+    let mut kept = job.dest.clone().into_os_string();
+    kept.push(".damaged");
+    fs::rename(&job.dest, &kept)?;
+    ingest::copy_verified(&job.src, &job.dest)
 }
 
 /// The photos under `source` (not sidecars, which change all the time), in
@@ -236,10 +248,14 @@ pub fn verify(
             Ok(md) if md.len() == job.size => {
                 match (ingest::checksum(&job.src), ingest::checksum(&job.dest)) {
                     (Ok(a), Ok(b)) if a == b => check.same += 1,
-                    (Ok(_), Ok(_)) => {
-                        check.damaged.push(judge(&job.src, &job.dest));
-                        check.different.push(job.src.clone());
-                    }
+                    (Ok(_), Ok(_)) => match judge(&job.src, &job.dest) {
+                        // The library's is the good one: copy it again.
+                        Side::Backup if repair(job).is_ok() => check.repaired.push(job.src.clone()),
+                        side => {
+                            check.damaged.push(side);
+                            check.different.push(job.src.clone());
+                        }
+                    },
                     (Err(e), _) => check.unreadable.push((job.src.clone(), e.to_string())),
                     (_, Err(e)) => check.unreadable.push((job.dest.clone(), e.to_string())),
                 }
@@ -396,5 +412,94 @@ mod tests {
         let n = std::cell::Cell::new(0);
         let got = verify(&jobs, &mut Check::default(), &|d| n.set(d), &|| n.get() < 2);
         assert_eq!(got, 2);
+    }
+
+    /// A backup copy the drive has damaged (a stretch gone to zeros) is
+    /// found by the check and copied again from the library; the damaged
+    /// file is kept beside it. One where the library's copy is the damaged
+    /// one is never touched: that's for a person to look at.
+    #[test]
+    fn a_damaged_backup_copy_is_put_right() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = dir.path().join("Photos");
+        let drive = dir.path().join("Backup");
+        let good: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8 + 1).collect();
+        write(&lib.join("2026/DSCF0001.RAF"), &good);
+        write(&lib.join("2026/DSCF0002.RAF"), &good);
+        mirror(&lib, &drive, &|_, _| {}, &|| true).unwrap();
+        let copy = drive.join("Photos/2026");
+        let mut rotten = good.clone();
+        rotten[8192..12288].fill(0);
+        fs::write(copy.join("DSCF0001.RAF"), &rotten).unwrap();
+        // The other one: the library's copy rots instead.
+        fs::write(lib.join("2026/DSCF0002.RAF"), &rotten).unwrap();
+
+        let mut check = Check::default();
+        verify(
+            &photos(&lib, &drive.join("Photos")),
+            &mut check,
+            &|_| {},
+            &|| true,
+        );
+        assert_eq!(check.repaired, vec![lib.join("2026/DSCF0001.RAF")]);
+        assert_eq!(fs::read(copy.join("DSCF0001.RAF")).unwrap(), good);
+        assert_eq!(fs::read(copy.join("DSCF0001.RAF.damaged")).unwrap(), rotten);
+        assert_eq!(check.different, vec![lib.join("2026/DSCF0002.RAF")]);
+        assert_eq!(check.damaged, vec![Side::Library]);
+        assert_eq!(
+            fs::read(copy.join("DSCF0002.RAF")).unwrap(),
+            good,
+            "the good backup copy is left alone"
+        );
+        // Checked again: all the same now, bar the one for a person.
+        let mut again = Check::default();
+        verify(
+            &photos(&lib, &drive.join("Photos")),
+            &mut again,
+            &|_| {},
+            &|| true,
+        );
+        assert_eq!(
+            (again.same, again.repaired.len(), again.different.len()),
+            (1, 0, 1)
+        );
+    }
+
+    /// Everyday changes reach the backup: a rating saved in a sidecar (same
+    /// size, newer), a photo moved to another folder (copied there; the old
+    /// copy stays, as a backup never deletes), a new photo.
+    #[test]
+    fn everyday_changes_reach_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = dir.path().join("Photos");
+        let drive = dir.path().join("Backup");
+        write(&lib.join("2026/a/DSCF0001.JPG"), b"jpeg");
+        write(&lib.join("2026/a/DSCF0001.xmp"), b"<x rating='1'/>");
+        mirror(&lib, &drive, &|_, _| {}, &|| true).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(&lib.join("2026/a/DSCF0001.xmp"), b"<x rating='5'/>");
+        fs::create_dir_all(lib.join("2026/b")).unwrap();
+        fs::rename(
+            lib.join("2026/a/DSCF0001.JPG"),
+            lib.join("2026/b/DSCF0001.JPG"),
+        )
+        .unwrap();
+        write(&lib.join("2026/b/DSCF0002.JPG"), b"new!");
+        let report = mirror(&lib, &drive, &|_, _| {}, &|| true).unwrap();
+        assert_eq!(report.copied, 3, "{report:?}");
+        let copy = drive.join("Photos/2026");
+        assert_eq!(
+            fs::read(copy.join("a/DSCF0001.xmp")).unwrap(),
+            b"<x rating='5'/>"
+        );
+        assert!(copy.join("b/DSCF0001.JPG").is_file());
+        assert!(
+            copy.join("a/DSCF0001.JPG").is_file(),
+            "never deleted from the backup"
+        );
+        assert_eq!(
+            mirror(&lib, &drive, &|_, _| {}, &|| true).unwrap().copied,
+            0
+        );
     }
 }

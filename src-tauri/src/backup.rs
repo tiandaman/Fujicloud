@@ -51,6 +51,9 @@ pub struct Status {
     pub damaged_side: Vec<backup::Side>,
     pub unreadable: Vec<String>,
     pub check_same: usize,
+    /// Backup copies found damaged and copied again from the library.
+    #[serde(default)]
+    pub check_repaired: usize,
     pub check_waiting: usize,
     /// How far a check that was interrupted had got (the last photo read),
     /// so the next one carries on from there.
@@ -83,6 +86,7 @@ impl Backup {
                 damaged: saved.damaged,
                 unreadable: saved.unreadable,
                 check_same: saved.check_same,
+                check_repaired: saved.check_repaired,
                 check_waiting: saved.check_waiting,
                 check_cursor: saved.check_cursor,
                 ..Status::default()
@@ -252,6 +256,7 @@ fn check_pass(app: &AppHandle, state: &AppState) {
         backup.update(app, state, |s| {
             s.check_done = done;
             s.check_same = found.same;
+            s.check_repaired = found.repaired.len();
             s.check_waiting = found.waiting;
             s.damaged = names(&mut found.different.iter());
             s.damaged_side = found.damaged.clone();
@@ -269,6 +274,12 @@ fn check_pass(app: &AppHandle, state: &AppState) {
     }
     for (file, why) in &found.unreadable {
         log::warn!("backup check: couldn't read {}: {why}", file.display());
+    }
+    for file in &found.repaired {
+        log::warn!(
+            "backup check: the backup copy of {} was damaged; copied again from the library (the damaged one kept as .damaged)",
+            file.display()
+        );
     }
     for (file, side) in found.different.iter().zip(&found.damaged) {
         log::warn!(
