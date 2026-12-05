@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from '../api';
-  import { formatAgo, formatBytes, formatCount, plural, sameDrive } from '../format';
+  import { formatAgo, formatBytes, formatCount, inside, plural, sameDrive } from '../format';
   import { store } from '../store.svelte';
   import type { CacheInfo, ModelChoice, Settings, Subject } from '../types';
   import Icon from './Icon.svelte';
@@ -215,8 +215,9 @@
     <section>
       <h3><Icon name="backup" size={16} /> Backup</h3>
       <p class="hint">
-        Keeps a second copy of the library on another drive, or in your <em>OneDrive</em> folder so it also goes to the cloud. New and
-        changed photos and sidecars are copied and checked against the originals. Photos deleted from the library stay in the backup.
+        The <strong>library</strong> is the copy every PC works on and syncs through (on the Shield). The <strong>backup</strong> is a second,
+        separate folder nobody works in: new and changed photos and sidecars are copied into it and checked, and nothing is ever deleted
+        from it, so a photo deleted or spoiled in the library is still there. It can be on the Shield too, beside the library.
       </p>
       <label class="row">
         <span>Back up to</span>
@@ -225,10 +226,16 @@
           <button class="btn" onclick={() => pick('backupTo', 'Folder to back the library up to')}>Browse…</button>
         </div>
       </label>
-      {#if sameDrive(draft.backupTo, [draft.importTo, ...store.sources.map((s) => s.path)])}
+      {#if [draft.importTo, ...store.sources.map((s) => s.path)].some((lib) => inside(draft.backupTo, lib))}
         <p class="warn">
-          <Icon name="offline" size={14} /> That's the same drive the library is on. If the drive fails, both copies go with it: choose another
-          drive, such as this PC's own disk or a second drive plugged into the Shield.
+          <Icon name="offline" size={14} /> That folder is inside the library, so the backup would show up in it as copies of every photo. Put it
+          beside the library instead, e.g. <span class="mono">\\SHIELD\Samsung_T7\Fujicloud Backup</span> next to <span class="mono">\\SHIELD\Samsung_T7\Photos</span>.
+        </p>
+      {:else if sameDrive(draft.backupTo, [draft.importTo, ...store.sources.map((s) => s.path)])}
+        <p class="hint">
+          <Icon name="info" size={14} /> This is on the same drive as the library. It keeps every photo even if it's deleted, edited or damaged
+          in the library, but not if the drive itself fails: for that, a second drive (another one on the Shield, or this PC's own disk) is
+          safer. Turn the backup on on one PC only; it backs up the whole library for all of them.
         </p>
       {/if}
       {#if store.backup?.target}

@@ -113,3 +113,12 @@ export function sameDrive(backup: string | null | undefined, library: (string | 
   const b = backup ? driveOf(backup) : null;
   return !!b && library.some((l) => !!l && driveOf(l) === b);
 }
+
+/** True when `folder` is `parent` or inside it (Windows paths, any case). */
+export function inside(folder: string | null | undefined, parent: string | null | undefined): boolean {
+  if (!folder || !parent) return false;
+  const norm = (p: string) => p.trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  const f = norm(folder);
+  const p = norm(parent);
+  return f === p || f.startsWith(p + '\\');
+}

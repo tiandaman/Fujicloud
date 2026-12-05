@@ -11,6 +11,7 @@ mod sidecars;
 mod smart;
 mod sync;
 mod texts;
+mod watch;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -272,6 +273,7 @@ fn scan_sources(app: AppHandle, state: Arc<AppState>, quiet: bool) {
             let refresh = Mutex::new(&mut last_refresh);
             let sidecars = state.settings.read().write_xmp;
             let started = Instant::now();
+            let had = source.count;
             let result = fuji_core::guard(|| {
                 scan::scan_source(&state.lib, source, sidecars, &|p| {
                     progress(p);
@@ -289,11 +291,19 @@ fn scan_sources(app: AppHandle, state: Arc<AppState>, quiet: bool) {
                     if quiet
                         && summary == scan::Summary::default()
                         && started.elapsed() < Duration::from_secs(15) => {}
-                Ok(summary) => log::info!(
-                    "scanned {} in {}: {summary:?}",
-                    source.label,
-                    reach::span(started.elapsed())
-                ),
+                Ok(summary) => {
+                    log::info!(
+                        "scanned {} in {}: {summary:?}",
+                        source.label,
+                        reach::span(started.elapsed())
+                    );
+                    // New photos, from another PC or copied in by hand:
+                    // the window says so, unless it's the first look at
+                    // a folder just added.
+                    if summary.added > 0 && had > 0 {
+                        let _ = app.emit("photos-arrived", (&source.label, summary.added));
+                    }
+                }
                 Err(e) => {
                     let _ = app.emit("scan-error", format!("{}: {e}", source.label));
                 }
@@ -2218,6 +2228,7 @@ pub fn run() {
             pets::spawn(handle.clone(), state.clone());
             texts::spawn(handle.clone(), state.clone());
             reach::spawn(handle.clone(), state.clone());
+            watch::spawn(handle.clone(), state.clone());
             backup::start(handle.clone(), state.clone());
             spawn_scan(handle, state);
             Ok(())

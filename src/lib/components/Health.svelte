@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from '../api';
-  import { formatAgo, formatCount, plural, sameDrive } from '../format';
+  import { formatAgo, formatCount, inside, plural, sameDrive } from '../format';
   import { store } from '../store.svelte';
   import type { LogEntry, Pending } from '../types';
   import Icon from './Icon.svelte';
@@ -194,8 +194,16 @@
           },
         })}
       {:else}
-        {#if sameDrive(b.target, store.sources.map((s) => s.path))}
-          {@render row('warn', 'The backup is on the same drive as the library', 'If that drive fails, both copies go with it. Choose a backup folder on another drive in Settings.', {
+        {#if store.sources.some((s) => inside(b.target, s.path))}
+          {@render row('bad', 'The backup folder is inside the library', 'It would show up as copies of every photo. Choose a folder beside the library in Settings.', {
+            label: 'Settings',
+            run: () => {
+              close();
+              store.settingsOpen = true;
+            },
+          })}
+        {:else if sameDrive(b.target, store.sources.map((s) => s.path))}
+          {@render row('off', 'The backup is on the same drive as the library', 'It keeps deleted, edited or damaged photos, but not a failed drive: a second drive is safer.', {
             label: 'Settings',
             run: () => {
               close();

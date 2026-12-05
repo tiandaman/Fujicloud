@@ -391,8 +391,10 @@ class Store {
         .map((x) => x.p);
     }
 
-    const key = sortKeys[this.sort];
-    const dir = this.desc ? -1 : 1;
+    // Recently Added: the newest arrivals first, whatever the sort.
+    const arrivals = this.collection.type === 'recent';
+    const key = sortKeys[arrivals ? 'added' : this.sort];
+    const dir = arrivals || this.desc ? -1 : 1;
     list = list
       .map((p) => ({ p, k: key(p) }))
       .sort((a, b) => {
@@ -415,6 +417,7 @@ class Store {
     }
     if (this.collection.type === 'duplicates') return this.#duplicateSections(list);
     if (this.collection.type === 'cleanup') return this.#junkSections(list);
+    if (this.collection.type === 'recent') return this.#arrivalSections(list);
     if (g === 'none') return [{ key: 'all', title: '', subtitle: '', items: list }];
     const keyOf = (p: Photo): [string, string] => {
       const t = p.takenAt ?? 0;
@@ -618,13 +621,18 @@ class Store {
         this.toast(`${plural(this.reviewTotal, 'change')} from another PC to look at`, 'info', { label: 'Review', run: () => (this.reviewOpen = true) });
       }
     });
+    // Photos new to the library (from another PC, or copied onto the Shield
+    // by hand), seen as they arrive.
+    await api.listen<[string, number]>('photos-arrived', ([where, n]) => {
+      this.toast(`${plural(n, 'new photo')} on ${where}`, 'info', { label: 'View', run: () => this.setCollection({ type: 'recent' }) });
+    });
     await api.listen<string>('scan-error', (msg) => this.toast(msg, 'error'));
     await api.listen<{ done: number; total: number }>('warm', (w) => (this.warm = w.done >= w.total ? null : w));
     await api.listen<SyncStatus>('sync', (s) => {
       const before = this.sync;
       const finished = before?.copying && !s.copying && s.lastImported;
       this.sync = s;
-      if (finished) this.toast(`Imported ${plural(s.lastImported!, 'new photo')}`);
+      if (finished) this.toast(`Copied ${plural(s.lastImported!, 'new photo')} to the library`, 'info', { label: 'View', run: () => this.setCollection({ type: 'recent' }) });
       // Retries repeat the same problem; say it once.
       if (s.error && !before?.error) this.toast(s.error, 'error');
     });
@@ -1523,7 +1531,31 @@ class Store {
     });
   }
 
-  /** One section per duplicate group, the keeper first, in the order found. */
+  /** Recently Added, by the day each photo arrived in the library. */
+  #arrivalSections(list: Photo[]): Section[] {
+    const sections: Section[] = [];
+    const today = new Date();
+    for (const p of list) {
+      const d = new Date(p.addedAt * 1000);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      let section = sections.at(-1);
+      if (section?.key !== `arrived-${key}`) {
+        const days = Math.round((new Date(today.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
+        const title = days === 0 ? 'Arrived today' : days === 1 ? 'Arrived yesterday' : `Arrived ${d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}`;
+        section = { key: `arrived-${key}`, title, subtitle: '', items: [] };
+        sections.push(section);
+      }
+      section.items.push(p);
+    }
+    for (const s of sections) {
+      const last = s.items[0];
+      const time = new Date(last.addedAt * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      s.subtitle = `${plural(s.items.length, 'photo')} · newest at ${time}`;
+    }
+    return sections;
+  }
+
+
   #duplicateSections(list: Photo[]): Section[] {
     const shown = new Set(list.map((p) => p.id));
     return (this.duplicates ?? []).flatMap((g, i) => {
