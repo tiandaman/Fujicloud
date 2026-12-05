@@ -271,6 +271,7 @@ fn scan_sources(app: AppHandle, state: Arc<AppState>, quiet: bool) {
             };
             let refresh = Mutex::new(&mut last_refresh);
             let sidecars = state.settings.read().write_xmp;
+            let started = Instant::now();
             let result = fuji_core::guard(|| {
                 scan::scan_source(&state.lib, source, sidecars, &|p| {
                     progress(p);
@@ -283,9 +284,16 @@ fn scan_sources(app: AppHandle, state: Arc<AppState>, quiet: bool) {
                 })
             });
             match result {
-                // A regular look that found nothing isn't worth a line in the log.
-                Ok(summary) if quiet && summary == scan::Summary::default() => {}
-                Ok(summary) => log::info!("scanned {}: {summary:?}", source.label),
+                // A regular look that found nothing quickly isn't worth a line.
+                Ok(summary)
+                    if quiet
+                        && summary == scan::Summary::default()
+                        && started.elapsed() < Duration::from_secs(15) => {}
+                Ok(summary) => log::info!(
+                    "scanned {} in {}: {summary:?}",
+                    source.label,
+                    reach::span(started.elapsed())
+                ),
                 Err(e) => {
                     let _ = app.emit("scan-error", format!("{}: {e}", source.label));
                 }

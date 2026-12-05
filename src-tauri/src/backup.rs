@@ -196,7 +196,13 @@ fn check_pass(app: &AppHandle, state: &AppState) {
         return;
     };
     let backup = &state.backup;
-    if !crate::reach::reachable(&dest) {
+    let (ok, _, why) = crate::reach::probe(&dest);
+    if !ok {
+        log::warn!(
+            "backup: {} can't be reached: {}",
+            dest.display(),
+            why.as_deref().unwrap_or("no reason given")
+        );
         backup.update(app, state, |s| {
             s.error = Some(format!(
                 "The backup folder {} can't be reached, so it couldn't be checked. Is the drive plugged in?",
@@ -354,6 +360,18 @@ fn pass(app: &AppHandle, state: &AppState) {
         }
     }
 
+    for problem in &problems {
+        log::warn!("backup: {problem}");
+    }
+    if !jobs.is_empty() {
+        log::info!(
+            "backup: copying {} files ({} MB) to {}",
+            jobs.len(),
+            jobs.iter().map(|j| j.size).sum::<u64>() >> 20,
+            dest.display()
+        );
+    }
+    let started = Instant::now();
     let still_wanted = || target(state).as_deref() == Some(dest.as_path());
     let last_emit = Mutex::new(Instant::now());
     let report = backup::run(
@@ -381,10 +399,12 @@ fn pass(app: &AppHandle, state: &AppState) {
         ));
     }
     log::info!(
-        "backup to {}: {} files ({} MB) copied, {} problems",
+        "backup to {}: {} files ({} MB) copied in {} ({}), {} problems",
         dest.display(),
         report.copied,
         report.bytes >> 20,
+        crate::reach::span(started.elapsed()),
+        crate::reach::rate(report.bytes, started.elapsed()),
         problems.len()
     );
     let finished = still_wanted();

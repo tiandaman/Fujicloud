@@ -38,16 +38,29 @@ pub fn start(app: tauri::AppHandle, state: Arc<AppState>) {
                         .file_info(*id)
                         .is_ok_and(|f| !state.reach.is_offline(f.source_id))
                 });
-                if !away.is_empty()
-                    && let Err(e) = state.lib.mark_unsaved(&away, false)
-                {
-                    log::warn!("sidecars: {e}");
+                if !away.is_empty() {
+                    log::info!(
+                        "network: {} sidecars wait for their library folder to be reachable",
+                        away.len()
+                    );
+                    if let Err(e) = state.lib.mark_unsaved(&away, false) {
+                        log::warn!("sidecars: {e}");
+                    }
                 }
                 if ids.is_empty() {
                     continue;
                 }
+                let started = std::time::Instant::now();
                 match fuji_core::guard(|| scan::save_sidecars(&state.lib, &ids)) {
                     Ok(saved) => {
+                        let took = started.elapsed();
+                        if took > std::time::Duration::from_secs(3) {
+                            log::info!(
+                                "network: saving {} sidecars took {}",
+                                ids.len(),
+                                crate::reach::span(took)
+                            );
+                        }
                         if saved.failed > 0 {
                             log::info!(
                                 "{} sidecars will be saved when the library is reachable",

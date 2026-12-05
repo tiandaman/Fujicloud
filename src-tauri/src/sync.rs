@@ -202,6 +202,14 @@ fn run(
         // Don't hammer an unreachable share file by file: one check, then
         // everything waits for the next try.
         let retry_later = |pending: &mut HashMap<PathBuf, Waiting>, files: Vec<(PathBuf, u32)>| {
+            if let Some(tries) = files.iter().map(|(_, t)| *t).min() {
+                log::info!(
+                    "import: {} wait for {}; next try in {}",
+                    fuji_plural(files.len(), "photo"),
+                    library.display(),
+                    crate::reach::span((RETRY * 2u32.pow(tries.min(4))).min(MAX_RETRY))
+                );
+            }
             for (path, tries) in files {
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 let wait = (RETRY * 2u32.pow(tries.min(4))).min(MAX_RETRY);
@@ -215,7 +223,14 @@ fn run(
                 );
             }
         };
-        if !library.is_dir() && std::fs::create_dir_all(&library).is_err() {
+        let (reached, took, why) = crate::reach::probe(&library);
+        if !reached && std::fs::create_dir_all(&library).is_err() {
+            log::warn!(
+                "import: {} can't be reached ({}, after {} ms)",
+                library.display(),
+                why.as_deref().unwrap_or("no reason given"),
+                took.as_millis()
+            );
             retry_later(&mut pending, ready);
             status.waiting = pending.values().filter(|w| w.tries > 0).count();
             status.error = Some(format!(
@@ -237,8 +252,25 @@ fn run(
         let _ = app.emit("sync", &status);
 
         let files: Vec<PathBuf> = ready.iter().map(|(p, _)| p.clone()).collect();
+        let bytes: u64 = files
+            .iter()
+            .filter_map(|f| std::fs::metadata(f).ok())
+            .map(|m| m.len())
+            .sum();
+        let started = Instant::now();
         let (imported, failed) =
             pool.install(|| import_batch(&app, &state, &inboxes, &files, &library, &status));
+        log::info!(
+            "import: {} of {} to {} in {} ({} for {} MB, {} at a time); {} to try again",
+            imported,
+            fuji_plural(files.len(), "photo"),
+            library.display(),
+            crate::reach::span(started.elapsed()),
+            crate::reach::rate(bytes, started.elapsed()),
+            bytes >> 20,
+            workers,
+            failed.len()
+        );
         let failed: Vec<(PathBuf, u32)> = ready
             .into_iter()
             .filter(|(p, _)| failed.contains(p))

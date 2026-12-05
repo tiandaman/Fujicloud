@@ -25,6 +25,32 @@ const PATIENCE: Duration = Duration::from_secs(6);
 pub struct Reach {
     /// Offline sources: id and folder.
     offline: RwLock<Vec<(i64, PathBuf)>>,
+    /// When each offline source was last seen answering, for the log.
+    lost_at: parking_lot::Mutex<std::collections::HashMap<i64, std::time::Instant>>,
+    /// When a slow answer was last written to the log, per source.
+    slow_logged: parking_lot::Mutex<std::collections::HashMap<i64, std::time::Instant>>,
+}
+
+/// An answer slower than this is worth a line in the log: the Shield
+/// waking its drive, a weak Wi-Fi link, a share Windows had to look up.
+const SLOW: Duration = Duration::from_millis(2000);
+
+/// How long ago, in words, for the log: "40 s", "12 min", "3.5 h".
+pub fn span(d: Duration) -> String {
+    let s = d.as_secs_f64();
+    if s < 90.0 {
+        format!("{s:.1} s")
+    } else if s < 5400.0 {
+        format!("{:.0} min", s / 60.0)
+    } else {
+        format!("{:.1} h", s / 3600.0)
+    }
+}
+
+/// Bytes over time, for the log: "38.2 MB/s".
+pub fn rate(bytes: u64, took: Duration) -> String {
+    let secs = took.as_secs_f64().max(0.001);
+    format!("{:.1} MB/s", bytes as f64 / 1_048_576.0 / secs)
 }
 
 impl Reach {
@@ -91,28 +117,81 @@ pub fn is_network(path: &Path) -> bool {
 
 /// True if `dir` answers within [`PATIENCE`].
 pub fn reachable(dir: &Path) -> bool {
+    probe(dir).0
+}
+
+/// Whether `dir` answers within [`PATIENCE`], how long it took, and if not,
+/// why: what Windows said, or that it didn't answer at all.
+pub fn probe(dir: &Path) -> (bool, Duration, Option<String>) {
     let (tx, rx) = mpsc::channel();
     let dir = dir.to_path_buf();
+    let start = std::time::Instant::now();
     // A hung check is left to finish on its own.
     let spawned = std::thread::Builder::new()
         .name("fuji-reach-probe".into())
         .spawn(move || {
-            let _ = tx.send(dir.is_dir());
+            let answer = match std::fs::metadata(&dir) {
+                Ok(md) if md.is_dir() => Ok(()),
+                Ok(_) => Err("it isn't a folder".to_owned()),
+                Err(e) => Err(e.to_string()),
+            };
+            let _ = tx.send(answer);
         });
-    spawned.is_ok() && rx.recv_timeout(PATIENCE).unwrap_or(false)
+    if spawned.is_err() {
+        return (
+            false,
+            start.elapsed(),
+            Some("couldn't start the check".into()),
+        );
+    }
+    match rx.recv_timeout(PATIENCE) {
+        Ok(Ok(())) => (true, start.elapsed(), None),
+        Ok(Err(why)) => (false, start.elapsed(), Some(why)),
+        Err(_) => (
+            false,
+            start.elapsed(),
+            Some(format!("no answer in {} s", PATIENCE.as_secs())),
+        ),
+    }
 }
 
 /// Checks one source now, telling the window if it went off- or online.
 /// Returns whether it can be reached.
 pub fn check(app: &AppHandle, state: &AppState, id: i64, root: &Path) -> bool {
-    let ok = reachable(root);
-    if state.reach.set(id, root, ok) {
+    let (ok, took, why) = probe(root);
+    let reach = &state.reach;
+    if reach.set(id, root, ok) {
         if ok {
-            log::info!("{} is back", root.display());
+            let away = reach.lost_at.lock().remove(&id);
+            log::info!(
+                "network: {} is back{} (answered in {} ms)",
+                root.display(),
+                away.map(|t| format!(" after {}", span(t.elapsed())))
+                    .unwrap_or_default(),
+                took.as_millis()
+            );
         } else {
-            log::warn!("{} can't be reached", root.display());
+            reach.lost_at.lock().insert(id, std::time::Instant::now());
+            log::warn!(
+                "network: {} can't be reached: {}. Photos browse from the cache; changes wait.",
+                root.display(),
+                why.as_deref().unwrap_or("no reason given")
+            );
         }
         let _ = app.emit("sources-changed", ());
+    } else if ok && took > SLOW {
+        let mut logged = reach.slow_logged.lock();
+        let due = logged
+            .get(&id)
+            .is_none_or(|t| t.elapsed() > Duration::from_secs(300));
+        if due {
+            logged.insert(id, std::time::Instant::now());
+            log::warn!(
+                "network: {} is slow to answer ({} ms): the drive waking, a weak link, or the name being looked up",
+                root.display(),
+                took.as_millis()
+            );
+        }
     }
     ok
 }
@@ -180,6 +259,16 @@ mod tests {
         assert!(reach.set(1, root, true));
         assert!(!reach.is_offline(1));
         assert!(!reach.covers(Path::new("/shield/photos/2026/DSCF0001.JPG")));
+    }
+
+    #[test]
+    fn times_and_speeds_read_well_in_the_log() {
+        assert_eq!(span(Duration::from_millis(4200)), "4.2 s");
+        assert_eq!(span(Duration::from_secs(12 * 60)), "12 min");
+        assert_eq!(span(Duration::from_secs(3 * 3600 + 1800)), "3.5 h");
+        assert_eq!(rate(80 << 20, Duration::from_secs(2)), "40.0 MB/s");
+        let (ok, _, why) = probe(Path::new("/no-such-share/Photos"));
+        assert!(!ok && why.is_some());
     }
 
     #[test]
