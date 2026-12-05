@@ -243,6 +243,16 @@ fn rescan(app: AppHandle, state: Shared) {
 
 /// Rescans every source in the background, then warms the thumbnail cache.
 pub(crate) fn spawn_scan(app: AppHandle, state: Arc<AppState>) {
+    scan_sources(app, state, false);
+}
+
+/// Looks over every source as [`spawn_scan`] does, without a progress bar:
+/// the regular look for what other PCs changed on the Shield.
+pub(crate) fn spawn_quiet_scan(app: AppHandle, state: Arc<AppState>) {
+    scan_sources(app, state, true);
+}
+
+fn scan_sources(app: AppHandle, state: Arc<AppState>, quiet: bool) {
     if state.scanning.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -255,7 +265,9 @@ pub(crate) fn spawn_scan(app: AppHandle, state: Arc<AppState>) {
                 continue;
             }
             let progress = |p: scan::Progress| {
-                let _ = app.emit("scan", (&source.label, &p));
+                if !quiet {
+                    let _ = app.emit("scan", (&source.label, &p));
+                }
             };
             let refresh = Mutex::new(&mut last_refresh);
             let sidecars = state.settings.read().write_xmp;
@@ -271,6 +283,8 @@ pub(crate) fn spawn_scan(app: AppHandle, state: Arc<AppState>) {
                 })
             });
             match result {
+                // A regular look that found nothing isn't worth a line in the log.
+                Ok(summary) if quiet && summary == scan::Summary::default() => {}
                 Ok(summary) => log::info!("scanned {}: {summary:?}", source.label),
                 Err(e) => {
                     let _ = app.emit("scan-error", format!("{}: {e}", source.label));

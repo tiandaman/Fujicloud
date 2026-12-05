@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from '../api';
-  import { formatAgo, formatCount, plural } from '../format';
+  import { formatAgo, formatCount, plural, sameDrive } from '../format';
   import { store } from '../store.svelte';
   import type { LogEntry, Pending } from '../types';
   import Icon from './Icon.svelte';
@@ -194,6 +194,15 @@
           },
         })}
       {:else}
+        {#if sameDrive(b.target, store.sources.map((s) => s.path))}
+          {@render row('warn', 'The backup is on the same drive as the library', 'If that drive fails, both copies go with it. Choose a backup folder on another drive in Settings.', {
+            label: 'Settings',
+            run: () => {
+              close();
+              store.settingsOpen = true;
+            },
+          })}
+        {/if}
         {@render row(
           b.error ? 'warn' : b.running ? 'busy' : 'ok',
           b.running ? `Backing up${b.total ? ` · ${formatCount(b.done)} of ${formatCount(b.total)}` : '…'}` : b.lastBackedUp ? `Backed up ${formatAgo(b.lastBackedUp)}` : 'Not backed up yet',

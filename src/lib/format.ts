@@ -95,3 +95,21 @@ export const kindLabel: Record<Kind, string> = {
   dng: 'DNG',
   video: 'Video',
 };
+
+/**
+ * The drive a folder is on: `\\shield\samsung_t7` for a share, `e:` for a
+ * drive letter. Two folders on one drive aren't a backup of each other.
+ */
+export function driveOf(path: string): string | null {
+  const p = path.trim().replace(/\//g, '\\').toLowerCase();
+  const share = /^\\\\(?:\?\\unc\\)?([^\\]+)\\([^\\]+)/.exec(p);
+  if (share) return `\\\\${share[1]}\\${share[2]}`;
+  const letter = /^(?:\\\\\?\\)?([a-z]:)/.exec(p);
+  return letter ? letter[1] : null;
+}
+
+/** True when `backup` is on the same drive as any of `library`. */
+export function sameDrive(backup: string | null | undefined, library: (string | null | undefined)[]): boolean {
+  const b = backup ? driveOf(backup) : null;
+  return !!b && library.some((l) => !!l && driveOf(l) === b);
+}

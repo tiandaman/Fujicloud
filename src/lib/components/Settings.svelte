@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from '../api';
-  import { formatAgo, formatBytes, formatCount, plural } from '../format';
+  import { formatAgo, formatBytes, formatCount, plural, sameDrive } from '../format';
   import { store } from '../store.svelte';
   import type { CacheInfo, ModelChoice, Settings, Subject } from '../types';
   import Icon from './Icon.svelte';
@@ -225,6 +225,12 @@
           <button class="btn" onclick={() => pick('backupTo', 'Folder to back the library up to')}>Browse…</button>
         </div>
       </label>
+      {#if sameDrive(draft.backupTo, [draft.importTo, ...store.sources.map((s) => s.path)])}
+        <p class="warn">
+          <Icon name="offline" size={14} /> That's the same drive the library is on. If the drive fails, both copies go with it: choose another
+          drive, such as this PC's own disk or a second drive plugged into the Shield.
+        </p>
+      {/if}
       {#if store.backup?.target}
         <div class="row">
           <div class="grow">

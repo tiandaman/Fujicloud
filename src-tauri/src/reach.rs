@@ -62,6 +62,33 @@ impl Reach {
     }
 }
 
+/// A folder on another machine: `\\SHIELD\Photos`, or a drive letter
+/// mapped to one.
+pub fn is_network(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    if text.starts_with(r"\\") || text.starts_with("//") {
+        return !text.starts_with(r"\\?\") || text.starts_with(r"\\?\UNC\");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let Some(letter) = text.get(..2).filter(|d| d.ends_with(':')) else {
+            return false;
+        };
+        let root: Vec<u16> = std::ffi::OsStr::new(&format!("{letter}\\"))
+            .encode_wide()
+            .chain([0])
+            .collect();
+        // SAFETY: a NUL-terminated wide string that lives through the call.
+        let kind = unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) };
+        kind == windows_sys::Win32::Storage::FileSystem::DRIVE_REMOTE
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// True if `dir` answers within [`PATIENCE`].
 pub fn reachable(dir: &Path) -> bool {
     let (tx, rx) = mpsc::channel();
@@ -90,14 +117,24 @@ pub fn check(app: &AppHandle, state: &AppState, id: i64, root: &Path) -> bool {
     ok
 }
 
+/// How often a library on another PC's network (the Shield) is looked over
+/// for what the other PCs changed there, while it's reachable. It's also
+/// looked over when the app starts, when it comes back, and when the window
+/// comes back into use after a while.
+const LOOK_EVERY: u32 = 15; // × EVERY: 5 minutes
+
 /// Watches every source; when one comes back, rescans it and saves the
-/// sidecars that had to wait.
+/// sidecars that had to wait. Every few minutes, looks over the network
+/// ones for other PCs' changes, so a PC left on (or running by the clock)
+/// keeps up with the others.
 pub fn spawn(app: AppHandle, state: Arc<AppState>) {
     std::thread::Builder::new()
         .name("fuji-reach".into())
         .spawn(move || {
+            let mut rounds = 0u32;
             loop {
                 std::thread::sleep(EVERY);
+                rounds += 1;
                 let sources = state.lib.sources().unwrap_or_default();
                 let ids: Vec<i64> = sources.iter().map(|s| s.id).collect();
                 state.reach.forget_removed(&ids);
@@ -110,6 +147,17 @@ pub fn spawn(app: AppHandle, state: Arc<AppState>) {
                 if back {
                     crate::sidecars::flush(&state);
                     crate::spawn_scan(app.clone(), state.clone());
+                    rounds = 0;
+                } else if rounds >= LOOK_EVERY {
+                    rounds = 0;
+                    let shared = sources
+                        .iter()
+                        .any(|s| is_network(Path::new(&s.path)) && !state.reach.is_offline(s.id));
+                    if shared {
+                        // Anything this PC couldn't save before goes now too.
+                        crate::sidecars::flush(&state);
+                        crate::spawn_quiet_scan(app.clone(), state.clone());
+                    }
                 }
             }
         })
@@ -132,6 +180,14 @@ mod tests {
         assert!(reach.set(1, root, true));
         assert!(!reach.is_offline(1));
         assert!(!reach.covers(Path::new("/shield/photos/2026/DSCF0001.JPG")));
+    }
+
+    #[test]
+    fn shares_are_told_from_local_folders() {
+        assert!(is_network(Path::new(r"\\SHIELD\Samsung_T7\Photos")));
+        assert!(is_network(Path::new(r"\\?\UNC\SHIELD\Samsung_T7")));
+        assert!(!is_network(Path::new(r"\\?\C:\Users\me\Pictures")));
+        assert!(!is_network(Path::new("/home/me/Pictures")));
     }
 
     #[test]
