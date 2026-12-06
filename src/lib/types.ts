@@ -41,6 +41,18 @@ export interface Photo {
   favorite: boolean;
   /** Videos: length in seconds. */
   duration: number | null;
+  /** Crop, straightening and brightness made in the app (`width` and `height` are then the edited picture's). */
+  edit: Edit | null;
+}
+
+/** Mirrors `fuji_core::edit::Edit`; measured on the upright picture. */
+export interface Edit {
+  /** Two opposite corners as fractions of the picture: left, top, right, bottom; the crop is turned by `angle` about their middle. */
+  crop: [number, number, number, number] | null;
+  /** Degrees the picture is turned clockwise. */
+  angle: number;
+  /** Stops brighter. */
+  exposure: number;
 }
 
 export interface Album {

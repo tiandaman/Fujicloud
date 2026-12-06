@@ -1,6 +1,10 @@
 import type { Chunk } from './stream';
 import { cacheVersion } from './version.svelte';
-import type { Album, BackupStatus, Bootstrap, CacheInfo, Deleted, Detail, DuplicateGroup, Exported, ExportPreset, FaceInPhoto, FacesStatus, Hit, Health, Junk, Label, LogEntry, ModelChoice, Models, Person, PetsStatus, Photo, RecipeRow, Settings, SmartStatus, Source, Subject, TextStatus, SyncChange, SyncResolved, Trash, TrashItem, UpdateStatus } from './types';
+import type { Album, BackupStatus, Bootstrap, CacheInfo, Deleted, Detail, DuplicateGroup, Edit, Exported, ExportPreset, FaceInPhoto, FacesStatus, Hit, Health, Junk, Label, LogEntry, ModelChoice, Models, Person, PetsStatus, Photo, RecipeRow, Settings, SmartStatus, Source, Subject, TextStatus, SyncChange, SyncResolved, Trash, TrashItem, UpdateStatus } from './types';
+
+/** Tells an edited picture's address from the plain one's (and from earlier edits). */
+export const editKey = (p: Photo) =>
+  p.edit ? `.e${[...(p.edit.crop ?? []), p.edit.angle, p.edit.exposure].map((v) => Math.round(v * 1e4)).join('_')}` : '';
 
 export interface Api {
   /** False when running in a plain browser against mock data. */
@@ -14,6 +18,8 @@ export interface Api {
   renameSource(id: number, label: string): Promise<void>;
   rescan(): Promise<void>;
   setRating(ids: number[], rating: number): Promise<number[]>;
+  /** Crops, straightens or brightens a photo (and its RAW+JPEG twin); `null` undoes it. Returns their rows. */
+  setEdit(id: number, edit: Edit | null): Promise<Photo[]>;
   setFlag(ids: number[], flag: number): Promise<number[]>;
   setLabel(ids: number[], label: Label | null): Promise<number[]>;
   setFavorite(ids: number[], favorite: boolean): Promise<number[]>;
@@ -147,6 +153,8 @@ export interface Api {
   isFullscreen(): Promise<boolean>;
   thumbUrl(p: Photo): string;
   previewUrl(p: Photo): string;
+  /** The preview without its edit, for the editor. */
+  plainUrl(p: Photo): string;
   originalUrl(p: Photo): string;
 }
 
@@ -172,6 +180,7 @@ function tauriApi(): Api {
     renameSource: (id, label) => invoke('rename_source', { id, label }),
     rescan: () => invoke('rescan'),
     setRating: (ids, rating) => invoke('set_rating', { ids, rating }),
+    setEdit: (id, edit) => invoke('set_edit', { id, edit }),
     setFlag: (ids, flag) => invoke('set_flag', { ids, flag }),
     setLabel: (ids, label) => invoke('set_label', { ids, label }),
     setFavorite: (ids, favorite) => invoke('set_favorite', { ids, favorite }),
@@ -309,10 +318,11 @@ function tauriApi(): Api {
       return getCurrentWindow().isFullscreen();
     },
     // The mtime makes each URL immutable, so the webview can cache forever.
-    thumbUrl: (p) => `${base}/t/${p.id}?v=${p.mtime}.${cacheVersion.n}`,
-    previewUrl: (p) => `${base}/p/${p.id}?v=${p.mtime}.${cacheVersion.n}`,
+    thumbUrl: (p) => `${base}/t/${p.id}?v=${p.mtime}.${cacheVersion.n}${editKey(p)}`,
+    previewUrl: (p) => `${base}/p/${p.id}?v=${p.mtime}.${cacheVersion.n}${editKey(p)}`,
+    plainUrl: (p) => `${base}/p/${p.id}?plain&v=${p.mtime}.${cacheVersion.n}`,
     thumbUrlById: (id) => `${base}/t/${id}?v=review.${cacheVersion.n}`,
-    originalUrl: (p) => `${base}/o/${p.id}?v=${p.mtime}`,
+    originalUrl: (p) => `${base}/o/${p.id}?v=${p.mtime}${editKey(p)}`,
   };
 }
 

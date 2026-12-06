@@ -324,6 +324,7 @@ mod tests {
             edit_of: None,
             favorite: false,
             duration: None,
+            edit: None,
         }
     }
 

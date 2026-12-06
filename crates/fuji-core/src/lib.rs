@@ -20,6 +20,7 @@ pub mod decode;
 pub mod discard;
 pub mod dng;
 pub mod dupes;
+pub mod edit;
 #[cfg(feature = "smart-search")]
 pub mod embed;
 pub mod export;

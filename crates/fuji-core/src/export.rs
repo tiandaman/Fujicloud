@@ -55,6 +55,9 @@ pub struct Info {
     pub iso: Option<u32>,
     pub lat: Option<f64>,
     pub lon: Option<f64>,
+    /// Crop, straightening and brightness made in the app: JPEGs are
+    /// exported with them.
+    pub edit: Option<crate::edit::Edit>,
 }
 
 impl From<&PhotoRow> for Info {
@@ -70,6 +73,7 @@ impl From<&PhotoRow> for Info {
             // A borrowed position is a guess; don't publish it.
             lat: p.lat.filter(|_| !p.gps_estimated),
             lon: p.lon.filter(|_| !p.gps_estimated),
+            edit: p.edit,
         }
     }
 }
@@ -127,17 +131,31 @@ pub fn export(
     if let Some(jpeg) = &camera_jpeg
         && preset == Preset::Full
         && (location || item.info.lat.is_none())
+        && item.info.edit.is_none()
     {
         fs::write(&dest, jpeg)?;
         return Ok(vec![dest]);
     }
 
-    let want = preset.bounds().map_or(u32::MAX, |(w, h)| w.max(h));
-    let image = crate::guard(|| match &camera_jpeg {
+    // A crop needs the picture larger than it'll be sent.
+    let want = match item.info.edit {
+        Some(_) => u32::MAX,
+        None => preset.bounds().map_or(u32::MAX, |(w, h)| w.max(h)),
+    };
+    let mut image = crate::guard(|| match &camera_jpeg {
         Some(jpeg) => thumbs::upright(jpeg, want),
         None if item.kind == Kind::Jpeg => decode::disguised(&fs::read(&item.path)?),
         None => decode::image_at(&item.path, item.kind, want),
     })?;
+    if let Some(edit) = &item.info.edit {
+        let (data, width, height) =
+            crate::edit::apply(&image.data, image.width, image.height, edit);
+        image = decode::Rgb {
+            data,
+            width,
+            height,
+        };
+    }
     let size = fit_box((image.width, image.height), preset.bounds());
     let exif = exif_block(&item.info, location);
     let out = thumbs::resize_encode(
@@ -264,6 +282,7 @@ mod tests {
                 iso: m.iso,
                 lat: m.lat,
                 lon: m.lon,
+                edit: None,
             },
             twin: None,
         }

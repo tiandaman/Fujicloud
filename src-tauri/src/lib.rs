@@ -405,6 +405,24 @@ fn mirror_to_xmp(touched: &[Touched]) -> Vec<i64> {
     ids
 }
 
+/// Crops, straightens or brightens a photo (and the other half of its
+/// RAW+JPEG pair); `None` undoes it. The file is left as it is. Its rows,
+/// as they now are.
+#[tauri::command]
+fn set_edit(
+    state: Shared,
+    id: i64,
+    edit: Option<fuji_core::edit::Edit>,
+) -> CmdResult<Vec<fuji_core::db::PhotoRow>> {
+    let ids = state.lib.with_pairs(&[id]).map_err(err)?;
+    let edit = edit.unwrap_or_default().clean();
+    state.lib.set_edit(&ids, &edit).map_err(err)?;
+    sidecars::save(&ids);
+    ids.iter()
+        .map(|&id| state.lib.photo(id).map(|d| d.row).map_err(err))
+        .collect()
+}
+
 #[tauri::command]
 fn set_rating(state: Shared, ids: Vec<i64>, rating: i32) -> CmdResult<Vec<i64>> {
     let touched = state.lib.set_rating(&ids, rating).map_err(err)?;
@@ -2427,6 +2445,7 @@ pub fn run() {
             rename_source,
             rescan,
             set_rating,
+            set_edit,
             set_flag,
             set_label,
             set_favorite,

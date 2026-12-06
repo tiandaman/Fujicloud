@@ -110,6 +110,7 @@ function buildLibrary(days = 140): Photo[] {
       const flag = r() < 0.06 ? 1 : r() < 0.03 ? -1 : 0;
       const label = r() < 0.05 ? (['Red', 'Yellow', 'Green', 'Blue', 'Purple'] as Label[])[Math.floor(r() * 5)] : null;
       const base = {
+        edit: null,
         sourceId: 1,
         folder,
         takenAt: Math.round(t),
@@ -525,6 +526,24 @@ export function mockApi(): Api {
       emit('scan-done', null);
     },
     setRating: async (ids, rating) => update(ids, { rating }),
+    setEdit: async (id, edit) => {
+      const set = withPairs([id]);
+      const plain = edit && (edit.crop || Math.abs(edit.exposure) >= 0.005) ? edit : null;
+      photos = photos.map((p) => {
+        if (!set.has(p.id)) return p;
+        // Back to the picture's own size, then cropped.
+        const [w, h] = p.edit?.crop ? (p as Photo & { full?: [number, number] }).full ?? [p.width, p.height] : [p.width, p.height];
+        let size: [number, number] = [w, h];
+        if (plain?.crop) {
+          const [l, t, r, b] = plain.crop;
+          const a = (-plain.angle * Math.PI) / 180;
+          const d = [(r - l) * w, (b - t) * h];
+          size = [Math.round(Math.abs(d[0] * Math.cos(a) + d[1] * Math.sin(a))), Math.round(Math.abs(-d[0] * Math.sin(a) + d[1] * Math.cos(a)))];
+        }
+        return { ...p, edit: plain, width: size[0], height: size[1], full: [w, h] } as Photo;
+      });
+      return photos.filter((p) => set.has(p.id));
+    },
     setFlag: async (ids, flag) => update(ids, { flag }),
     setLabel: async (ids, label) => update(ids, { label }),
     setFavorite: async (ids, favorite) => update(ids, { favorite }),
@@ -979,6 +998,7 @@ export function mockApi(): Api {
       return p ? sceneFor(p) : '';
     },
     previewUrl: sceneFor,
+    plainUrl: sceneFor,
     originalUrl: sceneFor,
   };
 }

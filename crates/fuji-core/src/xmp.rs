@@ -10,6 +10,7 @@ use crate::Kind;
 
 const XMP_NS: &str = "http://ns.adobe.com/xap/1.0/";
 const OUR_NS: &str = "https://fujicloud.app/ns/1.0/";
+const CRS_NS: &str = "http://ns.adobe.com/camera-raw-settings/1.0/";
 
 /// What a sidecar records about a photo.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -32,6 +33,10 @@ pub struct Tags {
     /// Which PC last changed the marks (stars, pick, label, favourite,
     /// albums), and when (Unix seconds).
     pub by: Option<(String, i64)>,
+    /// Crop, straightening and brightness, as Lightroom keeps them: on the
+    /// file's pixels as stored (see [`crate::edit::Edit::to_stored`]).
+    /// `None` leaves whatever the sidecar has.
+    pub edit: Option<crate::edit::Edit>,
 }
 
 impl Tags {
@@ -39,6 +44,7 @@ impl Tags {
     pub fn is_empty(&self) -> bool {
         Tags {
             by: None,
+            edit: self.edit.filter(|e| !e.is_neutral()),
             ..self.clone()
         } == Tags::default()
     }
@@ -236,6 +242,70 @@ pub fn parse(xml: &str) -> Tags {
             .map(unescape)
             .filter(|b| !b.trim().is_empty())
             .zip(get_property(xml, "fujicloud:At").and_then(|v| v.trim().parse().ok())),
+        edit: edit_from(xml),
+    }
+}
+
+/// Lightroom's crop (only counted when `crs:HasCrop` says so) and exposure.
+fn edit_from(xml: &str) -> Option<crate::edit::Edit> {
+    let num = |name: &str| {
+        get_property(xml, name)
+            .and_then(|v| v.trim().trim_start_matches('+').parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+    };
+    let has_crop = get_property(xml, "crs:HasCrop").map(|v| v.trim().eq_ignore_ascii_case("true"));
+    let exposure = num("crs:Exposure2012");
+    if has_crop.is_none() && exposure.is_none() {
+        return None;
+    }
+    let crop = match (
+        has_crop,
+        num("crs:CropLeft"),
+        num("crs:CropTop"),
+        num("crs:CropRight"),
+        num("crs:CropBottom"),
+    ) {
+        (Some(true), Some(l), Some(t), Some(r), Some(b)) => Some([l, t, r, b]),
+        _ => None,
+    };
+    Some(crate::edit::Edit {
+        crop,
+        angle: crop.and(num("crs:CropAngle")).unwrap_or(0.0),
+        exposure: exposure.unwrap_or(0.0),
+    })
+}
+
+/// Writes an edit as Lightroom's own settings, leaving the rest of them.
+fn set_edit(xml: &mut String, edit: &crate::edit::Edit) {
+    let had = xml.contains("crs:");
+    let n = |v: f32| format!("{v:.6}");
+    match edit.crop {
+        Some([l, t, r, b]) => {
+            set_property(xml, "crs:CropLeft", Some(&n(l)));
+            set_property(xml, "crs:CropTop", Some(&n(t)));
+            set_property(xml, "crs:CropRight", Some(&n(r)));
+            set_property(xml, "crs:CropBottom", Some(&n(b)));
+            set_property(xml, "crs:CropAngle", Some(&n(edit.angle)));
+            set_property(xml, "crs:HasCrop", Some("True"));
+        }
+        None if get_property(xml, "crs:HasCrop").is_some() => {
+            set_property(xml, "crs:HasCrop", Some("False"));
+        }
+        None => {}
+    }
+    let exposure = (edit.exposure.abs() >= 0.005).then(|| format!("{:+.2}", edit.exposure));
+    match exposure {
+        Some(e) => set_property(xml, "crs:Exposure2012", Some(&e)),
+        None if get_property(xml, "crs:Exposure2012").is_some() => {
+            set_property(xml, "crs:Exposure2012", Some("0.00"))
+        }
+        None => {}
+    }
+    if !had && xml.contains("crs:") {
+        // Lightroom reads settings with no version as from its oldest
+        // process, which looks quite different.
+        set_property(xml, "crs:ProcessVersion", Some("11.0"));
+        set_property(xml, "crs:HasSettings", Some("True"));
     }
 }
 
@@ -296,7 +366,10 @@ pub fn update(xml: &str, tags: &Tags) -> Option<String> {
         let lines = text.replace('%', "%25").replace(['\r', '\n'], "%0A");
         set_property(&mut xml, "fujicloud:Text", Some(&escape(&lines)));
     }
-    for (prefix, ns) in [("xmp", XMP_NS), ("fujicloud", OUR_NS)] {
+    if let Some(edit) = &tags.edit {
+        set_edit(&mut xml, edit);
+    }
+    for (prefix, ns) in [("xmp", XMP_NS), ("fujicloud", OUR_NS), ("crs", CRS_NS)] {
         let used = xml.contains(&format!("{prefix}:"));
         if used && !xml.contains(&format!("xmlns:{prefix}=\"{ns}\"")) {
             insert_attr(&mut xml, &format!("xmlns:{prefix}=\"{ns}\""));
@@ -440,10 +513,23 @@ mod tests {
         };
         let xml = update(LIGHTROOM, &all).unwrap();
         assert!(xml.contains(r#"xmlns:fujicloud="https://fujicloud.app/ns/1.0/""#));
-        assert_eq!(parse(&xml), all);
+        let lightroom = parse(LIGHTROOM).edit;
+        assert_eq!(
+            parse(&xml),
+            Tags {
+                edit: lightroom,
+                ..all
+            }
+        );
         // Clearing them removes our properties again.
         let cleared = update(&xml, &Tags::default()).unwrap();
-        assert_eq!(parse(&cleared), Tags::default());
+        assert_eq!(
+            parse(&cleared),
+            Tags {
+                edit: lightroom,
+                ..Tags::default()
+            }
+        );
         assert!(!cleared.contains("fujicloud:"));
         assert!(cleared.contains(r#"crs:Temperature="5600""#));
     }
@@ -518,7 +604,14 @@ mod tests {
             ..Tags::default()
         };
         let xml = update(LIGHTROOM, &mine).unwrap();
-        assert_eq!(parse(&xml), mine, "{xml}");
+        assert_eq!(
+            Tags {
+                edit: None,
+                ..parse(&xml)
+            },
+            mine,
+            "{xml}"
+        );
         assert!(xml.contains(r#"crs:Exposure2012="+0.35""#));
         // Another PC that found nothing yet saves a rating: nothing is lost.
         let again = update(&xml, &tags(5, None)).unwrap();
@@ -530,6 +623,66 @@ mod tests {
         );
         // A damaged list is ignored, not half read.
         assert_eq!(found_from_text("m;0.1,0.2"), None);
+    }
+
+    #[test]
+    fn edits_are_lightrooms_crop_and_exposure() {
+        use crate::edit::Edit;
+        assert_eq!(
+            parse(LIGHTROOM).edit,
+            Some(Edit {
+                exposure: 0.35,
+                ..Edit::default()
+            })
+        );
+        let edit = Edit {
+            crop: Some([0.1, 0.05, 0.9, 0.95]),
+            angle: -2.5,
+            exposure: -0.7,
+        };
+        let mine = Tags {
+            edit: Some(edit),
+            ..Tags::default()
+        };
+        let xml = update(LIGHTROOM, &mine).unwrap();
+        assert!(xml.contains(r#"crs:HasCrop="True""#), "{xml}");
+        assert!(xml.contains(r#"crs:Exposure2012="-0.70""#));
+        assert!(xml.contains(r#"crs:Temperature="5600""#));
+        assert!(
+            !xml.contains("ProcessVersion"),
+            "Lightroom's own settings keep theirs"
+        );
+        assert_eq!(xml.matches("xmlns:crs=").count(), 1);
+        assert_eq!(parse(&xml).edit, Some(edit));
+        // Saving marks alone leaves the edit be.
+        assert_eq!(
+            parse(&update(&xml, &tags(2, None)).unwrap()).edit,
+            Some(edit)
+        );
+        // Undone: the crop is off and the exposure back to nothing.
+        let undone = update(
+            &xml,
+            &Tags {
+                edit: Some(Edit::default()),
+                ..Tags::default()
+            },
+        )
+        .unwrap();
+        assert!(undone.contains(r#"crs:HasCrop="False""#));
+        assert_eq!(parse(&undone).edit, Some(Edit::default()));
+        // A fresh sidecar says which of Lightroom's processes it's for.
+        let fresh = update(FRESH, &mine).unwrap();
+        assert!(fresh.contains(r#"crs:ProcessVersion="11.0""#));
+        assert!(fresh.contains(r#"xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/""#));
+        assert_eq!(parse(&fresh).edit, Some(edit));
+        // Nothing edited: nothing worth a sidecar.
+        assert!(
+            Tags {
+                edit: Some(Edit::default()),
+                ..Tags::default()
+            }
+            .is_empty()
+        );
     }
 
     #[test]

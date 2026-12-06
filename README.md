@@ -76,6 +76,13 @@ of images. It works just as well with a library on one PC's own disk.
   install and opens the RAF in Camera Raw when there is one. Ratings and labels are
   written to `.xmp` sidecars so Lightroom and Bridge see them. Existing sidecars are
   edited in place, so develop settings are kept.
+- **Simple edits:** in the viewer, *Adjust* (`R`) crops (free, original, square, 4:5,
+  3:2 or 16:9), straightens (±45°) and brightens or darkens. The file itself is never
+  changed: the edit is kept in the library and in the photo's sidecar, written as
+  Lightroom's own crop and exposure settings, so other PCs show it and Lightroom opens
+  a RAW cropped the same way (Lightroom reads sidecars for RAW files only). Crops made
+  in Lightroom show up here too. Grid, viewer and JPEG exports all use the edit;
+  *Reset* undoes it.
 - **Laptops stay in sync:** ratings, picks, labels, favourites and albums travel in the
   sidecars next to the photos, so every PC that opens a shared library sees the same
   choices. Changes made while the network drive is unreachable are saved once it's back.

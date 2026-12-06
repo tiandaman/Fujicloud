@@ -4,6 +4,7 @@
   import { formatDateTime, formatCount } from '../format';
   import { store } from '../store.svelte';
   import Icon from './Icon.svelte';
+  import Adjust from './Adjust.svelte';
   import InfoPanel from './InfoPanel.svelte';
   import Stars from './Stars.svelte';
   import { FAILED, KEPT, RUNNING, canStream, playStream, type Playing } from '../stream';
@@ -16,6 +17,10 @@
   const STRIP = 54;
   const STRIP_GAP = 6;
   const EASE = 'cubic-bezier(0.2, 0.9, 0.25, 1)';
+
+  /** Cropping and adjusting the photo. */
+  let adjusting = $state(false);
+  const editable = (p: Photo) => p.kind !== 'video';
 
   let vw = $state(innerWidth);
   let vh = $state(innerHeight);
@@ -392,8 +397,13 @@
   // ---- keyboard ---------------------------------------------------------------------
 
   async function onKey(e: KeyboardEvent) {
-    if (store.settingsOpen || store.compare || store.confirmation || store.exportDialog || (e.target as HTMLElement).closest('input, textarea')) return;
+    if (adjusting || store.settingsOpen || store.compare || store.confirmation || store.exportDialog || (e.target as HTMLElement).closest('input, textarea')) return;
     switch (e.key) {
+      case 'r':
+      case 'R':
+        if (e.ctrlKey || e.metaKey || !photo || !editable(photo)) return;
+        adjusting = true;
+        break;
       case 'ArrowRight':
       case 'ArrowDown':
         go(1);
@@ -662,6 +672,11 @@
             <Icon name="compare" size={15} /> Before / After
           </button>
         {/if}
+        {#if editable(photo)}
+          <button class="btn edit" class:on={!!photo.edit} title="Crop, straighten and brightness (R)" onclick={() => (adjusting = true)}>
+            <Icon name="crop" size={15} /> Adjust
+          </button>
+        {/if}
         {#if photo.kind !== 'video'}
           <button class="btn edit" title="Edit in Photoshop (Ctrl+E)" onclick={() => store.edit([photo.id])}>
             <Icon name="edit" size={15} /> Edit
@@ -703,6 +718,10 @@
     {#if idx < order.length - 1}
       <button class="nav next" class:show={chrome} aria-label="Next" style:left="{stageW - 60}px" onclick={() => go(1)}><Icon name="next" size={22} stroke={2} /></button>
     {/if}
+  {/if}
+
+  {#if adjusting && photo}
+    <Adjust {photo} onclose={() => (adjusting = false)} />
   {/if}
 
   {#if store.showInfo && photo}
@@ -908,6 +927,9 @@
   .compare {
     margin-left: 8px;
     height: 30px;
+  }
+  .btn.edit.on {
+    color: var(--accent-hover);
   }
   .compare + .edit {
     margin-left: 6px;

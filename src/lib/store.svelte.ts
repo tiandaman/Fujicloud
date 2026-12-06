@@ -8,6 +8,7 @@ import type { Junk,
   BackupStatus,
   Collection,
   DuplicateGroup,
+  Edit,
   ExportPreset,
   FacesStatus,
   GroupKey,
@@ -811,6 +812,20 @@ class Store {
     } catch (e) {
       this.toast(String(e), 'error');
       await this.refresh();
+    }
+  }
+
+  /** Saves a crop, straightening and brightness (or with `null`, undoes them). */
+  async saveEdit(id: number, edit: Edit | null) {
+    try {
+      const rows = await api.setEdit(id, edit);
+      const fresh = new Map(rows.map((r) => [r.id, r]));
+      this.photos = this.photos.map((p) => fresh.get(p.id) ?? p);
+      this.toast(rows[0]?.edit ? 'Edit saved · the original file is untouched' : 'Back to the original');
+      return true;
+    } catch (e) {
+      this.toast(String(e), 'error');
+      return false;
     }
   }
 

@@ -170,6 +170,41 @@ impl Cache {
         write_atomic(&self.path_for(src, Size::Thumb), &renditions.thumb.jpeg)
     }
 
+    /// Where a rendition with an edit applied is kept.
+    pub fn edited_path(&self, src: &Source, size: Size, edit: &crate::edit::Edit) -> PathBuf {
+        let plain = self.path_for(src, size);
+        let name = plain.file_name().unwrap_or_default().to_string_lossy();
+        self.root.join("edited").join(name.replace(
+            &format!("_{}.jpg", size.suffix()),
+            &format!("_{}_{}.jpg", size.suffix(), edit.key()),
+        ))
+    }
+
+    /// The rendition with `edit` applied, made from the plain one.
+    pub fn ensure_edited(
+        &self,
+        src: &Source,
+        size: Size,
+        edit: &crate::edit::Edit,
+    ) -> Result<PathBuf, Error> {
+        let path = self.edited_path(src, size, edit);
+        if path.is_file() {
+            return Ok(path);
+        }
+        // The preview is the better start for either: a crop of a
+        // thumbnail would be blurry.
+        let plain = self.ensure(src, Size::Preview)?;
+        crate::guard(|| {
+            let bytes = fs::read(&plain)?;
+            let (rgb, w, h) = decode_scaled(&bytes, Size::Preview.long_edge())?;
+            let (rgb, w, h) = crate::edit::apply(&rgb, w, h, edit);
+            let long_edge = size.long_edge().min(w.max(h));
+            let out = render_rgb(rgb, w, h, long_edge, size.quality())?;
+            write_atomic(&path, &out.jpeg)?;
+            Ok(path)
+        })
+    }
+
     /// Total bytes on disk, for the settings screen.
     pub fn disk_usage(&self) -> u64 {
         fn walk(dir: &Path) -> u64 {

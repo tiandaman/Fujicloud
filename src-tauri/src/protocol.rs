@@ -220,9 +220,31 @@ pub fn handle(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>>
         return movie(&state.cache.movie_path(&src), request);
     }
 
+    // Cropped, straightened or brightened in the app: shown so everywhere,
+    // made from the original (which is never changed).
+    // (`?plain`: as it was, for the editor.)
+    let plain = request
+        .uri()
+        .query()
+        .is_some_and(|q| q.split('&').any(|kv| kv == "plain"));
+    let edit = (!plain && file_kind != Kind::Video && matches!(kind, "t" | "p" | "o"))
+        .then(|| state.lib.edit(id).ok().flatten())
+        .flatten();
+
     // While the Shield is off, serve what the cache holds and fail fast
     // otherwise, so the window shows a placeholder instead of waiting.
     if state.reach.covers(&file) {
+        if let Some(edit) = &edit {
+            let size = if kind == "t" {
+                Size::Thumb
+            } else {
+                Size::Preview
+            };
+            return match std::fs::read(state.cache.edited_path(&src, size, edit)) {
+                Ok(bytes) => image(bytes, "image/jpeg", true),
+                Err(_) => status(StatusCode::SERVICE_UNAVAILABLE),
+            };
+        }
         let wanted = if kind == "t" {
             Size::Thumb
         } else {
@@ -255,40 +277,52 @@ pub fn handle(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>>
     }
 
     let mut mime = "image/jpeg";
-    let bytes = match kind {
-        "t" => state
+    let bytes = if let Some(edit) = &edit {
+        let size = if kind == "t" {
+            Size::Thumb
+        } else {
+            Size::Preview
+        };
+        state
             .cache
-            .ensure(&src, Size::Thumb)
-            .and_then(|p| Ok(std::fs::read(p)?)),
-        "p" => state
-            .cache
-            .ensure(&src, Size::Preview)
-            .and_then(|p| Ok(std::fs::read(p)?)),
-        "o" => match file_kind {
-            Kind::Jpeg => std::fs::read(&file).map_err(Into::into).and_then(|bytes| {
-                // A HEIC or PNG saved as .jpg: show the rendition instead.
-                if fuji_core::decode::disguise(&bytes).is_some() {
-                    state
-                        .cache
-                        .ensure(&src, Size::Preview)
-                        .and_then(|p| Ok(std::fs::read(p)?))
-                } else {
-                    Ok(bytes)
-                }
-            }),
-            Kind::Raf => raf::read_embedded_jpeg(&file).map_err(Into::into),
-            Kind::Png => {
-                mime = "image/png";
-                std::fs::read(&file).map_err(Into::into)
-            }
-            // The webview can't show HEIF, PSD, TIFF or raw DNG data; the
-            // 2560px rendition stands in.
-            Kind::Heif | Kind::Psd | Kind::Tiff | Kind::Dng | Kind::Video => state
+            .ensure_edited(&src, size, edit)
+            .and_then(|p| Ok(std::fs::read(p)?))
+    } else {
+        match kind {
+            "t" => state
+                .cache
+                .ensure(&src, Size::Thumb)
+                .and_then(|p| Ok(std::fs::read(p)?)),
+            "p" => state
                 .cache
                 .ensure(&src, Size::Preview)
                 .and_then(|p| Ok(std::fs::read(p)?)),
-        },
-        _ => return status(StatusCode::NOT_FOUND),
+            "o" => match file_kind {
+                Kind::Jpeg => std::fs::read(&file).map_err(Into::into).and_then(|bytes| {
+                    // A HEIC or PNG saved as .jpg: show the rendition instead.
+                    if fuji_core::decode::disguise(&bytes).is_some() {
+                        state
+                            .cache
+                            .ensure(&src, Size::Preview)
+                            .and_then(|p| Ok(std::fs::read(p)?))
+                    } else {
+                        Ok(bytes)
+                    }
+                }),
+                Kind::Raf => raf::read_embedded_jpeg(&file).map_err(Into::into),
+                Kind::Png => {
+                    mime = "image/png";
+                    std::fs::read(&file).map_err(Into::into)
+                }
+                // The webview can't show HEIF, PSD, TIFF or raw DNG data; the
+                // 2560px rendition stands in.
+                Kind::Heif | Kind::Psd | Kind::Tiff | Kind::Dng | Kind::Video => state
+                    .cache
+                    .ensure(&src, Size::Preview)
+                    .and_then(|p| Ok(std::fs::read(p)?)),
+            },
+            _ => return status(StatusCode::NOT_FOUND),
+        }
     };
 
     match bytes {

@@ -315,6 +315,9 @@ fn import_found(lib: &Library, id: i64, tags: &Tags) {
         if let Some((model, text)) = &tags.text {
             lib.import_text(id, model, text)?;
         }
+        if let Some(edit) = &tags.edit {
+            lib.import_edit(id, edit)?;
+        }
         Ok(())
     })();
     if let Err(e) = imported {
@@ -352,6 +355,7 @@ fn merge(mine: &Tags, theirs: Option<&Tags>) -> Tags {
         smart: mine.smart.clone().or_else(|| theirs.smart.clone()),
         text: mine.text.clone().or_else(|| theirs.text.clone()),
         by: theirs.by.clone(),
+        edit: mine.edit.or(theirs.edit),
     }
 }
 
@@ -515,6 +519,7 @@ fn pair_tags(lib: &Library, ids: &[i64]) -> Result<Tags, Error> {
             && tags.pets.is_some()
             && tags.smart.is_some()
             && tags.text.is_some()
+            && tags.edit.is_some()
         {
             break;
         }
@@ -523,6 +528,7 @@ fn pair_tags(lib: &Library, ids: &[i64]) -> Result<Tags, Error> {
         tags.pets = tags.pets.or(other.pets);
         tags.smart = tags.smart.or(other.smart);
         tags.text = tags.text.or(other.text);
+        tags.edit = tags.edit.or(other.edit);
     }
     Ok(tags)
 }
@@ -1212,6 +1218,58 @@ mod tests {
         assert!(lib.unsaved_sidecars().unwrap().is_empty());
         let tags = xmp::read(&dir.path().join("DSCF0001.xmp")).unwrap();
         assert_eq!((tags.rating, tags.flag), (3, 1));
+    }
+
+    /// A crop made on one PC is in the sidecar as Lightroom's own, and the
+    /// other PC shows it; undoing it travels too.
+    #[test]
+    fn edits_travel_in_the_sidecar() {
+        use crate::edit::Edit;
+        let dir = shared_folder();
+        let (a, b) = (laptop(dir.path()), laptop(dir.path()));
+        let img = photo(&a, "IMG_0002.JPG").id;
+        let edit = Edit {
+            crop: Some([0.1, 0.1, 0.8, 0.9]),
+            angle: 2.0,
+            exposure: 0.5,
+        };
+        a.set_edit(&[img], &edit).unwrap();
+        save_sidecars(&a, &[img]).unwrap();
+        let xml = std::fs::read_to_string(dir.path().join("IMG_0002.xmp")).unwrap();
+        assert!(xml.contains(r#"crs:HasCrop="True""#), "{xml}");
+        assert_eq!(photo(&a, "IMG_0002.JPG").edit, Some(edit));
+        tick();
+
+        rescan(&b);
+        let seen = photo(&b, "IMG_0002.JPG").edit.expect("taken in");
+        let [l, t, r, bottom] = seen.crop.unwrap();
+        assert!(
+            (l - 0.1).abs() < 1e-4
+                && (t - 0.1).abs() < 1e-4
+                && (r - 0.8).abs() < 1e-4
+                && (bottom - 0.9).abs() < 1e-4
+        );
+        assert_eq!((seen.angle, seen.exposure), (2.0, 0.5));
+
+        // A rating saved on b leaves the edit as it is.
+        b.set_rating(&[img], 4).unwrap();
+        b.mark_unsaved(&[img], true).unwrap();
+        save_sidecars(&b, &[img]).unwrap();
+        assert!(
+            xmp::read(&dir.path().join("IMG_0002.xmp"))
+                .unwrap()
+                .edit
+                .unwrap()
+                .crop
+                .is_some()
+        );
+
+        tick();
+        b.set_edit(&[img], &Edit::default()).unwrap();
+        save_sidecars(&b, &[img]).unwrap();
+        tick();
+        rescan(&a);
+        assert_eq!(photo(&a, "IMG_0002.JPG").edit, None);
     }
 
     /// A change made while the share was unreachable isn't overwritten by

@@ -614,6 +614,7 @@
         <dt><span class="kbd">P</span> <span class="kbd">X</span> <span class="kbd">U</span></dt><dd>Pick / reject / unflag</dd>
         <dt><span class="kbd">6</span>–<span class="kbd">9</span></dt><dd>Red, yellow, green, blue label</dd>
         <dt><span class="kbd">Z</span></dt><dd>Zoom to 100%</dd>
+        <dt><span class="kbd">R</span></dt><dd>Crop, straighten and brightness (viewer)</dd>
         <dt><span class="kbd">Ctrl</span> <span class="kbd">E</span></dt><dd>Edit in Photoshop</dd>
         <dt><span class="kbd">I</span></dt><dd>Info panel</dd>
         <dt><span class="kbd">F</span></dt><dd>Full screen viewer</dd>

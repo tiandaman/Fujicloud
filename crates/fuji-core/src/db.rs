@@ -7,6 +7,7 @@ use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+use crate::edit::Edit;
 use crate::fuji::Recipe;
 use crate::geo::Place;
 use crate::xmp::Tags;
@@ -105,6 +106,12 @@ const ADDED_USER_COLUMNS: &[(&str, &str)] = &[
     // The marks the sidecar held at `xmp_mtime` (JSON): what both sides
     // last agreed on, for telling who changed which since.
     ("xmp_base", "TEXT"),
+    // Crop, straightening and brightness (JSON, see `edit::Edit`), measured
+    // on the upright picture.
+    ("edit", "TEXT"),
+    // Edited here and not yet in the sidecar: what's in the file mustn't
+    // replace it meanwhile.
+    ("edit_dirty", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 const INDEXES: &str = r#"
@@ -205,6 +212,9 @@ pub struct PhotoRow {
     pub favorite: bool,
     /// Videos: length in seconds.
     pub duration: Option<f64>,
+    /// Its crop, straightening and brightness, if it has any. `width` and
+    /// `height` are then the edited picture's.
+    pub edit: Option<Edit>,
 }
 
 /// Everything about one photo, for the info panel.
@@ -1028,7 +1038,87 @@ impl Library {
         tags.faces = self.found(id, crate::people::Subject::Person)?;
         tags.pets = self.found(id, crate::people::Subject::Pet)?;
         tags.text = self.text_of(id)?;
+        tags.edit = self.stored_edit(id)?;
         Ok(tags)
+    }
+
+    // ---- edits -----------------------------------------------------------------
+
+    /// A photo's edit, if it was ever given one (an undone edit counts: the
+    /// sidecar is to say so), with what turns it upright and its size.
+    fn edit_and_frame(&self, id: i64) -> Result<(Option<Edit>, u16, u32, u32), Error> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT edit, orientation, width, height FROM photos WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?
+                        .and_then(|j| serde_json::from_str(&j).ok()),
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or(Error::NotFound(id))
+    }
+
+    /// The edit as the sidecar keeps it (see [`Edit::to_stored`]).
+    fn stored_edit(&self, id: i64) -> Result<Option<Edit>, Error> {
+        let (edit, orientation, width, height) = self.edit_and_frame(id)?;
+        Ok(edit.map(|e| e.to_stored(orientation, width, height)))
+    }
+
+    /// A photo's edit (none if it has none, or it changes nothing).
+    pub fn edit(&self, id: i64) -> Result<Option<Edit>, Error> {
+        Ok(self.edit_and_frame(id)?.0.filter(|e| !e.is_neutral()))
+    }
+
+    /// Edits these photos (or with a neutral edit, undoes it). Their
+    /// sidecars are owed a save.
+    pub fn set_edit(&self, ids: &[i64], edit: &Edit) -> Result<(), Error> {
+        let json = serde_json::to_string(&edit.clean()).expect("an edit is plain numbers");
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "UPDATE photos SET edit = ?2, edit_dirty = 1,
+                 xmp_dirty = CASE WHEN xmp_dirty = 1 THEN 1 ELSE 2 END WHERE id = ?1",
+            )?;
+            for id in ids {
+                stmt.execute(params![id, json])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// An edit read from a photo's sidecar (made on another PC, or in
+    /// Lightroom), unless one made here is still to be saved. Whether it
+    /// changed anything.
+    pub fn import_edit(&self, id: i64, stored: &Edit) -> Result<bool, Error> {
+        let (mine, orientation, width, height) = self.edit_and_frame(id)?;
+        let theirs = stored.from_stored(orientation, width, height);
+        let same = |a: &Edit, b: &Edit| {
+            let crops = match (a.crop, b.crop) {
+                (Some(x), Some(y)) => x.iter().zip(y).all(|(p, q)| (p - q).abs() < 1e-4),
+                (None, None) => true,
+                _ => false,
+            };
+            crops && (a.angle - b.angle).abs() < 0.01 && (a.exposure - b.exposure).abs() < 0.005
+        };
+        if mine.as_ref().is_some_and(|m| same(m, &theirs)) {
+            return Ok(false);
+        }
+        let json = serde_json::to_string(&theirs).expect("an edit is plain numbers");
+        let conn = self.conn.lock();
+        let n = conn.execute(
+            "UPDATE photos SET edit = ?2 WHERE id = ?1 AND edit_dirty = 0",
+            params![id, json],
+        )?;
+        Ok(n > 0)
     }
 
     /// Every photo in a source with where its sidecar lives, when we last
@@ -1115,7 +1205,8 @@ impl Library {
     /// These photos' sidecars are saved (nothing more is owed).
     pub(crate) fn clear_unsaved(&self, ids: &[i64]) -> Result<(), Error> {
         let conn = self.conn.lock();
-        let mut stmt = conn.prepare_cached("UPDATE photos SET xmp_dirty = 0 WHERE id = ?1")?;
+        let mut stmt =
+            conn.prepare_cached("UPDATE photos SET xmp_dirty = 0, edit_dirty = 0 WHERE id = ?1")?;
         for id in ids {
             stmt.execute([id])?;
         }
@@ -1526,16 +1617,28 @@ impl Library {
     }
 }
 
-const ROW_COLUMNS: usize = 32;
+const ROW_COLUMNS: usize = 33;
 const ROW_SELECT: &str =
     "SELECT p.id, p.source_id, p.name, p.folder, p.kind, p.size, p.mtime, p.taken_at,
     p.width, p.height, p.camera, p.lens, p.focal_length, p.aperture, p.shutter, p.iso, p.film_sim,
     p.rating, p.flag, p.label, p.added_at,
     (SELECT q.id FROM photos q WHERE q.pair_key = p.pair_key AND q.id <> p.id LIMIT 1),
     p.recipe_key, p.lat, p.lon, p.gps_estimated, p.town, p.region, p.country, p.edit_of,
-    p.favorite, p.duration";
+    p.favorite, p.duration, p.edit";
 
 fn row_from(r: &rusqlite::Row) -> rusqlite::Result<PhotoRow> {
+    let mut row = plain_row_from(r)?;
+    // Laid out as it's shown: cropped.
+    if let Some(edit) = &row.edit
+        && row.width > 0
+        && row.height > 0
+    {
+        (row.width, row.height) = edit.size(row.width, row.height);
+    }
+    Ok(row)
+}
+
+fn plain_row_from(r: &rusqlite::Row) -> rusqlite::Result<PhotoRow> {
     Ok(PhotoRow {
         id: r.get(0)?,
         source_id: r.get(1)?,
@@ -1569,7 +1672,14 @@ fn row_from(r: &rusqlite::Row) -> rusqlite::Result<PhotoRow> {
         edit_of: r.get(29)?,
         favorite: r.get::<_, i64>(30)? != 0,
         duration: r.get(31)?,
+        edit: edit_from(r.get(32)?),
     })
+}
+
+/// An edit as kept: none if it changes nothing.
+fn edit_from(json: Option<String>) -> Option<Edit> {
+    json.and_then(|j| serde_json::from_str::<Edit>(&j).ok())
+        .filter(|e| !e.is_neutral())
 }
 
 fn migrate(conn: &Connection) -> Result<(), Error> {
