@@ -54,6 +54,11 @@ pub fn rate(bytes: u64, took: Duration) -> String {
 }
 
 impl Reach {
+    /// How long a source has been out of reach, if it is.
+    pub fn offline_for(&self, source_id: i64) -> Option<Duration> {
+        self.lost_at.lock().get(&source_id).map(|t| t.elapsed())
+    }
+
     pub fn is_offline(&self, source_id: i64) -> bool {
         self.offline.read().iter().any(|(id, _)| *id == source_id)
     }

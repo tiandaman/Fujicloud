@@ -5,6 +5,7 @@ mod logfile;
 mod movies;
 mod pets;
 mod protocol;
+mod quiet;
 mod reach;
 mod settings;
 mod sidecars;
@@ -2095,11 +2096,7 @@ async fn recent_problems(app: AppHandle) -> CmdResult<Vec<logfile::Entry>> {
 
 /// Brings the window back from by the clock.
 fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    quiet::from_tray(app);
 }
 
 /// The icon by the clock: click to open, right-click to open or quit.
@@ -2145,8 +2142,9 @@ fn close_window(app: AppHandle, state: Shared, background: bool) -> CmdResult<()
         settings.save(&state.settings_path).map_err(err)?;
     }
     if background {
+        // Closed for real now that the choice is made (see `quiet`).
         if let Some(window) = app.get_webview_window("main") {
-            let _ = window.hide();
+            let _ = window.close();
         }
     } else {
         app.exit(0);
@@ -2176,10 +2174,9 @@ pub fn run() {
             let keep = state.settings.read().run_in_background;
             match keep {
                 // Carries on by the clock.
-                Some(true) => {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+                // Carries on by the clock: the window closes for real (its
+                // web view is most of the memory) and comes back from the icon.
+                Some(true) => quiet::to_tray(),
                 Some(false) => {}
                 // Not asked yet: the window asks, then closes or hides.
                 None => {
@@ -2188,6 +2185,7 @@ pub fn run() {
                 }
             }
         })
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_opener::init())
@@ -2286,6 +2284,7 @@ pub fn run() {
             pets::spawn(handle.clone(), state.clone());
             texts::spawn(handle.clone(), state.clone());
             reach::spawn(handle.clone(), state.clone());
+            quiet::spawn(handle.clone(), state.clone());
             watch::spawn(handle.clone(), state.clone());
             backup::start(handle.clone(), state.clone());
             spawn_scan(handle, state);
@@ -2373,6 +2372,17 @@ pub fn run() {
             search_smart,
             similar_photos,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Fujicloud");
+        .build(tauri::generate_context!())
+        .expect("error while building Fujicloud")
+        .run(|app, event| {
+            // The window closing leaves the app running by the clock (when
+            // that's chosen); only Quit ends it.
+            if let tauri::RunEvent::ExitRequested { api, code: None, .. } = event
+                && app
+                    .try_state::<Arc<AppState>>()
+                    .is_some_and(|s| s.settings.read().run_in_background == Some(true))
+            {
+                api.prevent_exit();
+            }
+        });
 }

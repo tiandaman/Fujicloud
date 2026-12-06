@@ -119,6 +119,15 @@ impl Faces {
         ids
     }
 
+    /// Lets the model go from memory while nothing is being analysed (it's
+    /// loaded again when it's next needed). True if one was let go.
+    pub fn unload_idle(&self) -> bool {
+        if self.running.load(Ordering::Acquire) {
+            return false;
+        }
+        self.models.lock().take().is_some()
+    }
+
     pub fn forget_failures(&self) {
         self.failed.lock().clear();
     }

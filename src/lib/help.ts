@@ -52,8 +52,8 @@ export const help = {
     example: 'Laptop 2 deleted 10 photos and rated 40: the desktop asks before deleting or re-rating anything.',
   },
   background: {
-    text: 'Closing the window leaves Fujicloud running by the clock, so importing, syncing, backing up and analysing carry on. Click the icon to open the window; right-click it to quit.',
-    example: 'Close it on the desktop at night: photos added to the library from a laptop are backed up and analysed by morning.',
+    text: 'Closing the window leaves Fujicloud running by the clock, so importing, syncing, backing up and analysing carry on. It runs light: the window is closed for real (it\'s most of the memory), Windows is told it\'s background work so it never slows anything else, and the analysis models leave memory when idle. If something serious needs you (the library out of reach with photos waiting, damaged photos, no backup for days), a Windows notification says so. Click the icon to open; right-click it to quit.',
+    example: 'Close it on the desktop at night: photos added from a laptop are backed up and analysed by morning, and if the network drive was off, a notification says so.',
   },
   models: {
     text: 'How big the models that look at your photos are. Bigger is more accurate but slower and a bigger download. It\'s chosen from this PC\'s processor, memory and graphics card.',

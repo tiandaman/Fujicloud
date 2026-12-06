@@ -108,6 +108,18 @@ pub fn importing() -> bool {
     IMPORTING.load(Ordering::Relaxed)
 }
 
+/// Photos waiting for the library to be reachable, and the library.
+static WAITING: Mutex<Option<(usize, String)>> = Mutex::new(None);
+
+/// How many photos wait for which library folder, if any do.
+pub fn waiting_for() -> Option<(usize, String)> {
+    WAITING.lock().clone()
+}
+
+fn set_waiting(n: usize, library: &Path) {
+    *WAITING.lock() = (n > 0).then(|| (n, library.to_string_lossy().into_owned()));
+}
+
 /// One import at a time: when settings change, the new one waits for the
 /// one before to finish the photo it's on, rather than both copying the
 /// same photos at once (and both showing their progress).
@@ -254,6 +266,7 @@ fn run(
             );
             retry_later(&mut pending, ready);
             status.waiting = pending.values().filter(|w| w.tries > 0).count();
+            set_waiting(status.waiting, &library);
             status.error = Some(format!(
                 "Can't reach {}. {} will be copied when it's back.",
                 library.display(),
@@ -304,6 +317,7 @@ fn run(
             .filter(|(p, _)| failed.contains(p))
             .collect();
         status.waiting = failed.len();
+        set_waiting(status.waiting, &library);
         if !failed.is_empty() {
             status.error = Some(format!(
                 "{} couldn't be copied yet and will be tried again.",
