@@ -268,6 +268,7 @@ export function mockApi(): Api {
     backupTo: 'E:\\Fujicloud Backup',
     network: null,
     networkName: null,
+    dateFolders: false,
     parallelCopies: 4,
     writeXmp: true,
     reviewSync: true,

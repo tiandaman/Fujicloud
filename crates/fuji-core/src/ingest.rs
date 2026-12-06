@@ -1,5 +1,7 @@
-//! Copies new shots from the camera inbox into the library, organised as
-//! `<library>/<YYYY>/<YYYY-MM-DD>/<file>`.
+//! Copies new shots from an inbox into the library: into the inbox's own
+//! folder there, keeping the folders inside it
+//! (`<library>/<inbox>/<its folders>/<file>`), or sorted by date
+//! (`<library>/<YYYY>/<YYYY-MM-DD>/<file>`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,38 +16,40 @@ pub enum Target {
     Exists(PathBuf),
 }
 
-/// Decides where `src` belongs in the library without copying anything.
+/// Decides where `src` belongs in the library (sorted by date) without
+/// copying anything.
 pub fn target(src: &Path, library: &Path) -> Result<Target, Error> {
-    target_avoiding(src, library, &|_| false)
+    target_avoiding(src, library, None, &|_| false)
 }
 
-/// Like [`target`], also passing over names `in_use` says another copy under
-/// way is about to use, so two copies at once never share one.
+/// The folder a photo from `inbox` keeps in the library: the inbox's own
+/// name, then the folders it's in inside the inbox.
+pub fn kept_folder(src: &Path, inbox: &Path) -> Option<PathBuf> {
+    let inside = src.parent()?.strip_prefix(inbox).ok()?;
+    let name = inbox.file_name().map_or_else(
+        || crate::backup::folder_for(inbox).into(),
+        |n| n.to_os_string(),
+    );
+    Some(Path::new(&name).join(inside))
+}
+
+/// Like [`target`], into `folder` under the library if given (see
+/// [`kept_folder`]) rather than by date, also passing over names `in_use`
+/// says another copy under way is about to use, so two copies at once never
+/// share one.
 pub fn target_avoiding(
     src: &Path,
     library: &Path,
+    folder: Option<&Path>,
     in_use: &dyn Fn(&Path) -> bool,
 ) -> Result<Target, Error> {
     let kind = Kind::from_path(src)
         .ok_or_else(|| Error::Decode(format!("not a photo: {}", src.display())))?;
     let md = fs::metadata(src)?;
-    let taken = meta::read(src, kind)
-        .ok()
-        .and_then(|m| m.taken_at)
-        .unwrap_or_else(|| {
-            md.modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0)
-        });
-    let date = chrono::DateTime::from_timestamp(taken, 0)
-        .unwrap_or_default()
-        .naive_utc()
-        .date();
-    let dir = library
-        .join(date.format("%Y").to_string())
-        .join(date.format("%Y-%m-%d").to_string());
+    let dir = match folder {
+        Some(folder) => library.join(folder),
+        None => by_date(src, kind, &md, library),
+    };
 
     let name = src.file_name().expect("imported paths are files");
     let stem = Path::new(name)
@@ -78,6 +82,28 @@ pub fn target_avoiding(
         }
     }
     Ok(Target::New(dest))
+}
+
+/// `<library>/<YYYY>/<YYYY-MM-DD>` for the day `src` was taken.
+fn by_date(src: &Path, kind: Kind, md: &fs::Metadata, library: &Path) -> PathBuf {
+    let taken = meta::read(src, kind)
+        .ok()
+        .and_then(|m| m.taken_at)
+        .unwrap_or_else(|| {
+            md.modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0)
+        });
+
+    let date = chrono::DateTime::from_timestamp(taken, 0)
+        .unwrap_or_default()
+        .naive_utc()
+        .date();
+    library
+        .join(date.format("%Y").to_string())
+        .join(date.format("%Y-%m-%d").to_string())
 }
 
 /// Copies via a temporary name so the library never sees half a file.
@@ -261,6 +287,30 @@ mod tests {
         };
         assert_eq!(dest.file_name().unwrap(), "DSCF0042_1.JPG");
         assert!(!part_path(&dest).exists());
+    }
+
+    /// Kept in the inbox's own folder, with the folders inside it; a photo
+    /// already there isn't copied again.
+    #[test]
+    fn keeps_the_inbox_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let inbox = dir.path().join("photos-1_of_2");
+        let lib = dir.path().join("lib");
+        let src = inbox.join("Bridal Party/0G2A4830.jpg");
+        fs::create_dir_all(src.parent().unwrap()).unwrap();
+        fs::write(&src, crate::test_jpeg(32, 32, Some("2024:10:12 15:00:00"))).unwrap();
+        let folder = kept_folder(&src, &inbox).unwrap();
+        assert_eq!(folder, Path::new("photos-1_of_2/Bridal Party"));
+        let dest = lib.join("photos-1_of_2/Bridal Party/0G2A4830.jpg");
+        let at = |f| target_avoiding(&src, &lib, Some(f), &|_| false).unwrap();
+        assert_eq!(at(&folder), Target::New(dest.clone()));
+        copy_verified(&src, &dest).unwrap();
+        assert_eq!(at(&folder), Target::Exists(dest));
+        let top = inbox.join("0G2A4831.jpg");
+        assert_eq!(
+            kept_folder(&top, &inbox).unwrap(),
+            Path::new("photos-1_of_2")
+        );
     }
 
     /// A second card whose counter started again: the same name and the

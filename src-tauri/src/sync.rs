@@ -409,7 +409,7 @@ fn import_batch(
             if stop.load(Ordering::Relaxed) {
                 return None;
             }
-            let result = fuji_core::guard(|| import_one(state, file, library));
+            let result = fuji_core::guard(|| import_one(state, file, library, inboxes));
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
             tell(
                 app,
@@ -466,7 +466,19 @@ fn import_one(
     state: &AppState,
     file: &Path,
     library: &Path,
+    inboxes: &[Inbox],
 ) -> Result<(PathBuf, bool), fuji_core::Error> {
+    // Into the inbox's own folder in the library (keeping the folders inside
+    // it), unless sorting by date is asked for.
+    let folder = if state.settings.read().date_folders {
+        None
+    } else {
+        inboxes
+            .iter()
+            .filter(|i| file.starts_with(&i.path))
+            .max_by_key(|i| i.path.as_os_str().len())
+            .and_then(|i| ingest::kept_folder(file, &i.path))
+    };
     let md = std::fs::metadata(file)?;
     let mtime = md
         .modified()
@@ -475,7 +487,9 @@ fn import_one(
         .map_or(0, |d| d.as_secs() as i64);
     let target = {
         let mut reserved = RESERVED.lock();
-        let target = ingest::target_avoiding(file, library, &|p| reserved.iter().any(|r| r == p))?;
+        let target = ingest::target_avoiding(file, library, folder.as_deref(), &|p| {
+            reserved.iter().any(|r| r == p)
+        })?;
         if let ingest::Target::New(dest) = &target {
             reserved.push(dest.clone());
         }

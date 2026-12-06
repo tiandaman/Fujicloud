@@ -20,7 +20,7 @@ export const help = {
     example: 'Shared PC, or Alex\'s laptop.',
   },
   inboxes: {
-    text: 'Folders where new photos land before they belong to the library. Fujicloud watches them and copies each new photo into the library, sorted into a folder for the day it was taken.',
+    text: 'Folders where new photos land before they belong to the library. Fujicloud watches them and copies each new photo into the library, into a folder named after the inbox (keeping the folders inside it).',
     example: 'Copy a card into C:\\Camera import: a minute later the photos are in the library under 2026\\2026-12-05, and on every PC that shares it.',
   },
   inboxCleanup: {
@@ -30,6 +30,10 @@ export const help = {
   importTo: {
     text: 'Which library folder new photos from the inboxes are copied into. With a library on a network drive, pick that folder so every PC gets them.',
     example: '\\\\NAS\\Photos, or D:\\Photos for a library on this PC only.',
+  },
+  dateFolders: {
+    text: 'Off, photos copied from an inbox keep its folders: a folder named after the inbox, with the same folders inside. On, they\'re sorted into a folder for each day they were taken instead. Either way, Fujicloud shows and groups them by date.',
+    example: 'Off: photos-1_of_2\\Bridal Party\\0G2A4830.jpg. On: 2024\\2024-10-12\\0G2A4830.jpg.',
   },
   parallel: {
     text: 'How many photos are copied to the library at the same time while importing. Higher is usually faster over a network; too high on Wi-Fi just makes the copies compete. Only affects importing. The biggest speed-up is a network cable: a drive and a PC both on Wi-Fi share one radio, so each gets half of it at best.',

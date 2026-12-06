@@ -31,6 +31,10 @@ pub struct Settings {
     pub network_name: Option<String>,
     /// Library folder new shots are copied to, e.g. `\\SHIELD\Samsung_T7\Photos`.
     pub import_to: Option<PathBuf>,
+    /// Sort imported photos into a folder for each day they were taken
+    /// (`2026\2026-10-21`) instead of keeping the inbox's own folders.
+    #[serde(default)]
+    pub date_folders: bool,
     /// Number of files copied to the library at once.
     pub parallel_copies: usize,
     /// Mirror ratings and colour labels into `.xmp` sidecars next to RAWs.
@@ -85,6 +89,7 @@ impl Default for Settings {
             network: None,
             network_name: None,
             import_to: None,
+            date_folders: false,
             parallel_copies: 4,
             write_xmp: true,
             review_sync: true,

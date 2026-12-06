@@ -145,6 +145,8 @@ export interface Settings {
   network: string | null;
   /** This computer's folder name there (the computer's own name when null). */
   networkName: string | null;
+  /** Sort imports into a folder per day instead of keeping the inbox's folders. */
+  dateFolders: boolean;
   parallelCopies: number;
   writeXmp: boolean;
   /** Ask before taking changes made on another PC. */

@@ -246,7 +246,7 @@
       <p class="hint">
         <strong>Inboxes</strong> are folders on this PC where new photos first land: one you copy the camera's card into, the camera's Wi-Fi
         folder (FUJIFILM <em>PC AutoSave</em>), or <em>iCloud for Windows</em>. Fujicloud watches them and copies each new photo into the
-        library folder you pick below, sorted by date and checked against the original.
+        library folder you pick below, into a folder named after the inbox (keeping the folders inside it), checked against the original.
       </p>
       <div class="flow">
         <div class="node"><Icon name="camera" size={18} /><span>Camera · phone</span></div>
@@ -314,6 +314,15 @@
           </select>
           <button class="btn" onclick={() => pick('importTo', 'Library folder for new photos')}>Other…</button>
         </div>
+      </label>
+      <label class="row toggle">
+        <div>
+          <span>Sort into date folders <Help {...help.dateFolders} /></span>
+          <small class="faint">
+            {draft.dateFolders ? 'A folder for each day, e.g. 2024\\2024-10-12' : "Off: each inbox keeps its own folder, e.g. photos-1_of_2\\Bridal Party. The app still sorts by date."}
+          </small>
+        </div>
+        <input type="checkbox" class="switch" bind:checked={draft.dateFolders} />
       </label>
       <label class="row">
         <span>Parallel copies <Help {...help.parallel} /></span>
