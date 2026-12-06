@@ -491,18 +491,17 @@
     overflow-y: auto;
     padding: 0 10px 12px;
   }
-  /* A wider, easier-to-grab scrollbar than elsewhere: the sidebar is long. */
+  /* The sidebar is long: its scrollbar is the widest, easy to see and grab. */
   .scroll::-webkit-scrollbar {
     width: 16px;
   }
   .scroll::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.22);
-    border-width: 4px;
-    border-radius: 10px;
-    min-height: 40px;
+    background-color: rgba(255, 255, 255, 0.36);
+    border-width: 2px;
+    border-radius: 8px;
   }
   .scroll::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(255, 255, 255, 0.38);
+    background-color: rgba(255, 255, 255, 0.52);
   }
   .heading {
     display: flex;

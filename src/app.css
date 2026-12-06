@@ -104,22 +104,26 @@ input:not([type]) {
   background: var(--accent-soft);
 }
 
-/* Slim, overlay-style scrollbars. */
+/* Scrollbars easy to see and grab: a 10px bar on a faint track. */
 ::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: rgba(255, 255, 255, 0.04);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
-  border: 4px solid transparent;
+  background: rgba(255, 255, 255, 0.32);
+  border: 2px solid transparent;
   border-radius: 8px;
   background-clip: padding-box;
+  min-height: 48px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.3);
+  background-color: rgba(255, 255, 255, 0.5);
+}
+::-webkit-scrollbar-thumb:active {
+  background-color: rgba(255, 255, 255, 0.6);
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
