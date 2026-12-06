@@ -631,6 +631,16 @@ impl Library {
     pub fn upsert(&self, source_id: i64, photos: &[NewPhoto]) -> Result<(), Error> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
+        // Removed from the library while it was being scanned: what the
+        // scan found there is let go.
+        let there: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sources WHERE id = ?1)",
+            [source_id],
+            |r| r.get(0),
+        )?;
+        if !there {
+            return Ok(());
+        }
         {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO photos (source_id, path, folder, name, kind, pair_key, size, mtime, taken_at,
@@ -934,7 +944,8 @@ impl Library {
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT OR IGNORE INTO album_photos (album_id, photo_id) VALUES (?1, ?2)",
+                "INSERT OR IGNORE INTO album_photos (album_id, photo_id)
+                 SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?2)",
             )?;
             for id in &ids {
                 stmt.execute(params![album, id])?;
@@ -1816,6 +1827,10 @@ mod tests {
 
         assert_eq!(lib.sources().unwrap()[0].count, 3);
         lib.remove_source(src.id).unwrap();
+        assert!(lib.photos().unwrap().is_empty());
+        // A scan still under way when it was removed finds nothing to add to.
+        lib.upsert(src.id, &[photo("/lib/a/DSCF0002.JPG", Kind::Jpeg)])
+            .unwrap();
         assert!(lib.photos().unwrap().is_empty());
     }
 

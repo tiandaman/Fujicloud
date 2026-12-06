@@ -491,6 +491,19 @@
     overflow-y: auto;
     padding: 0 10px 12px;
   }
+  /* A wider, easier-to-grab scrollbar than elsewhere: the sidebar is long. */
+  .scroll::-webkit-scrollbar {
+    width: 16px;
+  }
+  .scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.22);
+    border-width: 4px;
+    border-radius: 10px;
+    min-height: 40px;
+  }
+  .scroll::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.38);
+  }
   .heading {
     display: flex;
     align-items: center;

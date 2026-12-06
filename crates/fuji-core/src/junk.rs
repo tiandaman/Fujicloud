@@ -197,7 +197,9 @@ impl Library {
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT INTO junk (photo_id, version, reason) VALUES (?1, ?2, ?3)
+                // (Not for a photo deleted while it was being looked at.)
+                "INSERT INTO junk (photo_id, version, reason)
+                 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)
                  ON CONFLICT(photo_id) DO UPDATE SET version = ?2, reason = ?3",
             )?;
             for (id, reason) in found {
@@ -240,7 +242,8 @@ impl Library {
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT INTO junk (photo_id, version, kept) VALUES (?1, ?2, 1)
+                "INSERT INTO junk (photo_id, version, kept)
+                 SELECT ?1, ?2, 1 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)
                  ON CONFLICT(photo_id) DO UPDATE SET kept = 1",
             )?;
             for id in ids {
