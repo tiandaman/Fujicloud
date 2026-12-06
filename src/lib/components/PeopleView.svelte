@@ -68,9 +68,13 @@
   }
 
   async function hide(ids: number[]) {
-    picked = picked.filter((id) => !ids.includes(id));
-    await store.hidePeople(ids);
+    const all = [...ids];
+    picked = picked.filter((id) => !all.includes(id));
+    await store.hidePeople(all);
   }
+
+  /** Hiding from one face that's selected along with others hides them all. */
+  const hiding = (p: Person) => (picked.length > 1 && picked.includes(p.id) ? [...picked] : [p.id]);
 
   async function save(p: Person) {
     const name = drafts[p.id]?.trim();
@@ -109,7 +113,11 @@
           },
         },
         { separator: true },
-        { label: hideLabel, icon: 'eye-off', action: () => hide([p.id]) },
+        {
+          label: hiding(p).length > 1 ? `${hideLabel} (all ${hiding(p).length} selected)` : hideLabel,
+          icon: 'eye-off',
+          action: () => hide(hiding(p)),
+        },
         { label: 'Forget this name', icon: 'x', action: () => store.deletePerson(p.id), hidden: !p.name },
       ],
     };
@@ -199,7 +207,13 @@
         <Icon name="check" size={12} stroke={3} />
       </button>
       {#if !p.name}
-        <button class="corner dismiss" data-no-marquee title={hideLabel} aria-label="Hide" onclick={() => hide([p.id])}>
+        <button
+          class="corner dismiss"
+          data-no-marquee
+          title={hiding(p).length > 1 ? `${hideLabel} (all ${hiding(p).length} selected)` : hideLabel}
+          aria-label="Hide"
+          onclick={() => hide(hiding(p))}
+        >
           <Icon name="x" size={11} stroke={2.6} />
         </button>
       {/if}
