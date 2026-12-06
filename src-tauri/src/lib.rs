@@ -248,6 +248,12 @@ fn rename_source(state: Shared, id: i64, label: String) -> CmdResult<()> {
     state.lib.rename_source(id, label.trim()).map_err(err)
 }
 
+/// Looks at whether each drive answers now, rather than at the next round.
+#[tauri::command]
+fn check_drives() {
+    reach::look_now();
+}
+
 #[tauri::command]
 fn rescan(app: AppHandle, state: Shared) {
     spawn_scan(app, state.inner().clone());
@@ -499,9 +505,10 @@ fn remove_from_album(state: Shared, id: i64, ids: Vec<i64>) -> CmdResult<()> {
 
 /// Copies of the same file, and near-identical shots (with smart search).
 #[tauri::command]
-async fn find_duplicates(state: Shared<'_>) -> CmdResult<Vec<dupes::Group>> {
+async fn find_duplicates(app: AppHandle, state: Shared<'_>) -> CmdResult<Vec<dupes::Group>> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _ = app.emit("dupes-progress", DupesProgress::starting());
         let rows = state.lib.photos().map_err(err)?;
         let index = state.smart.vectors(&state);
         let checksum = |path: &Path| {
@@ -519,11 +526,25 @@ async fn find_duplicates(state: Shared<'_>) -> CmdResult<Vec<dupes::Group>> {
             }
             _ => None,
         };
+        // Told a few times a second at most, and at each step's end.
+        let told = Mutex::new(std::time::Instant::now());
+        let progress = |step: dupes::Step, done: usize, total: usize| {
+            let mut last = told.lock();
+            if done == 0 || done == total || last.elapsed() >= Duration::from_millis(250) {
+                *last = std::time::Instant::now();
+                let step = match step {
+                    dupes::Step::Files => "files",
+                    dupes::Step::Pictures => "pictures",
+                };
+                let _ = app.emit("dupes-progress", DupesProgress { step, done, total });
+            }
+        };
         Ok(dupes::find(
             &rows,
             index.as_deref().map(|i| (i, near)),
             &look,
             &checksum,
+            &progress,
         ))
     })
     .await
@@ -552,8 +573,30 @@ struct Junk {
 
 #[derive(Clone, Serialize)]
 struct JunkProgress {
+    /// `measuring` each photo, or `blur`: asking smart search which are
+    /// blurred.
+    step: &'static str,
     done: usize,
     total: usize,
+}
+
+#[derive(Clone, Serialize)]
+struct DupesProgress {
+    /// `gathering` the library's photos, reading same-size `files`, or
+    /// comparing look-alike `pictures`.
+    step: &'static str,
+    done: usize,
+    total: usize,
+}
+
+impl DupesProgress {
+    fn starting() -> Self {
+        Self {
+            step: "gathering",
+            done: 0,
+            total: 0,
+        }
+    }
 }
 
 /// Finds the photos that are probably useless: black, blank, blown-out or
@@ -576,6 +619,14 @@ async fn find_junk(app: AppHandle, state: Shared<'_>) -> CmdResult<Vec<Junk>> {
             .build()
             .map_err(err)?;
         let mut done = 0;
+        let _ = app.emit(
+            "junk-progress",
+            JunkProgress {
+                step: "measuring",
+                done,
+                total,
+            },
+        );
         for stretch in todo.chunks(200) {
             let found: Vec<(i64, Option<junk::Reason>)> = pool.install(|| {
                 stretch
@@ -596,7 +647,14 @@ async fn find_junk(app: AppHandle, state: Shared<'_>) -> CmdResult<Vec<Junk>> {
             });
             state.lib.store_junk(&found).map_err(err)?;
             done += stretch.len();
-            let _ = app.emit("junk-progress", JunkProgress { done, total });
+            let _ = app.emit(
+                "junk-progress",
+                JunkProgress {
+                    step: "measuring",
+                    done,
+                    total,
+                },
+            );
         }
         let mut out: Vec<Junk> = state
             .lib
@@ -609,6 +667,14 @@ async fn find_junk(app: AppHandle, state: Shared<'_>) -> CmdResult<Vec<Junk>> {
             })
             .collect();
         // And those the smart search model finds blurry, of the rest.
+        let _ = app.emit(
+            "junk-progress",
+            JunkProgress {
+                step: "blur",
+                done: 0,
+                total: 0,
+            },
+        );
         let kept = state.lib.junk_kept().map_err(err)?;
         let have: std::collections::HashSet<i64> = out.iter().map(|j| j.id).collect();
         out.extend(
@@ -2606,6 +2672,7 @@ pub fn run() {
             add_source,
             remove_source,
             rename_source,
+            check_drives,
             rescan,
             set_rating,
             set_edit,

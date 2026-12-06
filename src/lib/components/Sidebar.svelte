@@ -83,10 +83,12 @@
 
   function sourceMenu(e: MouseEvent, id: number) {
     e.preventDefault();
+    const offline = store.sources.find((s) => s.id === id)?.offline;
     menu = {
       x: e.clientX,
       y: e.clientY,
       items: [
+        ...(offline ? [{ label: 'Check again now', icon: 'wifi' as const, action: () => api.checkDrives() }] : []),
         { label: 'Rescan', icon: 'sync', action: () => api.rescan() },
         { separator: true },
         { label: 'Remove from library', icon: 'trash', action: () => store.removeSource(id) },
@@ -230,7 +232,7 @@
         oncontextmenu={(e) => sourceMenu(e, s.id)}
         role="presentation"
         class:offline={s.offline}
-        title={s.offline ? `${s.path}\nCan't be reached right now. Browsing from the cache; changes are saved when it's back.` : s.path}
+        title={s.offline ? `${s.path}\nCan't be reached right now. Browsing from the cache; changes are saved when it's back.\nChecked every few seconds; right-click to check again now.` : s.path}
       >
         {#snippet lead()}<span class="ico"><Icon name={s.offline ? 'offline' : s.path.startsWith('\\\\') ? 'drive' : 'folder'} size={16} /></span>{/snippet}
         {@render item({ type: 'source', id: s.id }, s.label, s.count, lead)}

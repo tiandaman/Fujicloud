@@ -138,12 +138,12 @@
     {/if}
     {#if store.collection.type === 'duplicates'}
       {#if store.findingDuplicates}
-        <span class="faint">Looking…</span>
+        <span class="looking faint"><span class="spin"></span>{store.dupesStatus}</span>
       {/if}
     {/if}
     {#if store.collection.type === 'cleanup'}
       {#if store.findingJunk}
-        <span class="faint">Looking{store.junkProgress && store.junkProgress.total ? ` · ${store.junkProgress.done.toLocaleString()} of ${store.junkProgress.total.toLocaleString()}` : '…'}</span>
+        <span class="looking faint"><span class="spin"></span>{store.junkStatus}</span>
       {:else if store.visible.length}
         <button class="btn small" title="None of these is useless: don't offer them again" onclick={() => store.keepJunk(store.junkShown)}>
           <Icon name="check" size={13} /> <span class="label">Keep all</span>
@@ -490,6 +490,27 @@
     }
     .search input {
       width: 160px;
+    }
+  }
+  .looking {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .spin {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.18);
+    border-top-color: var(--accent, #6ea8fe);
+    animation: looking-spin 0.8s linear infinite;
+    flex: none;
+  }
+  @keyframes looking-spin {
+    to {
+      transform: rotate(360deg);
     }
   }
 </style>

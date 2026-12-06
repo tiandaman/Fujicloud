@@ -587,13 +587,13 @@
       <p>
         {#if store.collection.type === 'duplicates'}
           {store.findingDuplicates
-            ? 'Comparing files of the same size, and photos that might be copies of each other.'
+            ? `${store.dupesStatus} Files of the same size are read to see which are the same file${store.smartReady ? ', then photos that look alike are compared picture to picture' : ''}. A big library on a network drive can take a few minutes.`
             : store.smartReady
               ? 'No copies of the same file, and no copies of the same picture.'
               : 'No copies of the same file. Turn on smart search to find copies of the same picture saved again too.'}
         {:else if store.collection.type === 'cleanup'}
           {store.findingJunk
-            ? `Measuring each photo on this PC${store.junkProgress?.total ? `: ${store.junkProgress.done.toLocaleString()} of ${store.junkProgress.total.toLocaleString()}` : ''}. Only the first time takes a while.`
+            ? `${store.junkStatus} Each photo is measured once for being black, blank, blown-out or blurred, so only the first time takes a while.`
             : store.smartReady
               ? 'No black, blank, blown-out or blurred photos found.'
               : 'No black, blank, blown-out or very blurry photos found. With smart search on, milder blur and camera shake are found too.'}

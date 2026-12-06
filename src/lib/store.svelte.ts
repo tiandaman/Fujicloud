@@ -141,7 +141,25 @@ class Store {
   /** Photos that are probably useless, once looked for (see Clean up). */
   junk = $state.raw<Junk[] | null>(null);
   findingJunk = $state(false);
-  junkProgress = $state<{ done: number; total: number } | null>(null);
+  junkProgress = $state<{ step: 'measuring' | 'blur'; done: number; total: number } | null>(null);
+  dupesProgress = $state<{ step: 'gathering' | 'files' | 'pictures'; done: number; total: number } | null>(null);
+
+  /** What finding duplicates is busy with, in words, with how far along. */
+  get dupesStatus(): string {
+    const p = this.dupesProgress;
+    const of = (what: string) => (p && p.total ? `${what} ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` : `${what}…`);
+    if (!p || p.step === 'gathering') return 'Gathering your photos…';
+    if (p.step === 'files') return p.total ? of('Reading files of the same size:') : 'Reading files of the same size…';
+    return p.total ? of('Comparing look-alike photos:') : 'Comparing look-alike photos…';
+  }
+
+  /** What finding useless photos is busy with, in words. */
+  get junkStatus(): string {
+    const p = this.junkProgress;
+    if (!p) return 'Getting ready…';
+    if (p.step === 'blur') return 'Checking for blurred photos…';
+    return p.total ? `Measuring photos: ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` : 'Checking the photos…';
+  }
   /** The photo to keep in each duplicate group. */
   keepers = $derived(new Set((this.duplicates ?? []).map((g) => g.ids[0])));
   /** The export sheet, for these photos. */
@@ -591,7 +609,12 @@ class Store {
       setTimeout(() => api.fetchConverter().catch(() => {}), 5000);
     }
 
-    await api.listen<{ done: number; total: number }>('junk-progress', (p) => (this.junkProgress = p));
+    await api.listen<{ step: 'measuring' | 'blur'; done: number; total: number }>('junk-progress', (p) => {
+      if (this.findingJunk) this.junkProgress = p;
+    });
+    await api.listen<{ step: 'gathering' | 'files' | 'pictures'; done: number; total: number }>('dupes-progress', (p) => {
+      if (this.findingDuplicates) this.dupesProgress = p;
+    });
     // The first time the window is closed: carry on in the background?
     await api.listen('ask-background', async () => {
       const keep = await this.ask(
@@ -621,6 +644,8 @@ class Store {
       this.loadHealth();
     });
     window.addEventListener('focus', () => {
+      // A drive shown offline may well be back: don't wait for the next check.
+      if (this.sources.some((s) => s.offline) || this.sync?.waiting) void api.checkDrives().catch(() => {});
       if (!this.scan && this.sources.length && Date.now() - lastScan > 15 * 60_000) {
         lastScan = Date.now();
         api.rescan();
@@ -1540,12 +1565,14 @@ class Store {
   async findDuplicates() {
     if (this.findingDuplicates) return;
     this.findingDuplicates = true;
+    this.dupesProgress = null;
     try {
       this.duplicates = await api.findDuplicates();
     } catch (e) {
       this.toast(String(e), 'error');
     } finally {
       this.findingDuplicates = false;
+      this.dupesProgress = null;
     }
   }
 

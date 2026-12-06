@@ -18,8 +18,22 @@ use crate::AppState;
 
 /// How often sources are checked.
 const EVERY: Duration = Duration::from_secs(20);
-/// An unreachable SMB share can take half a minute to fail; we don't wait.
-const PATIENCE: Duration = Duration::from_secs(6);
+/// How often one that's offline is looked at for coming back: it should
+/// show as back within moments of Explorer opening it.
+const OFFLINE_EVERY: Duration = Duration::from_secs(5);
+/// An unreachable SMB share can take half a minute to fail; we don't wait
+/// that long. A drive waking from sleep can take ten seconds to answer,
+/// though, and that isn't offline.
+const PATIENCE: Duration = Duration::from_secs(12);
+
+/// Set to have the sources looked at right away.
+static LOOK_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Looks at every source again now, rather than at the next round: the
+/// window came back into use, or "Check again" was asked for.
+pub fn look_now() {
+    LOOK_NOW.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 
 #[derive(Default)]
 pub struct Reach {
@@ -148,6 +162,18 @@ pub fn reachable(dir: &Path) -> bool {
 /// Whether `dir` answers within [`PATIENCE`], how long it took, and if not,
 /// why: what Windows said, or that it didn't answer at all.
 pub fn probe(dir: &Path) -> (bool, Duration, Option<String>) {
+    let first = probe_once(dir);
+    if first.0 || first.1 >= PATIENCE {
+        return first;
+    }
+    // Refused straight away: a share Windows hasn't reconnected yet often
+    // says "network path not found" once, then answers. Ask once more.
+    std::thread::sleep(Duration::from_millis(750));
+    let second = probe_once(dir);
+    if second.0 { second } else { first }
+}
+
+fn probe_once(dir: &Path) -> (bool, Duration, Option<String>) {
     let (tx, rx) = mpsc::channel();
     let dir = dir.to_path_buf();
     let start = std::time::Instant::now();
@@ -158,7 +184,12 @@ pub fn probe(dir: &Path) -> (bool, Duration, Option<String>) {
             let answer = match std::fs::metadata(&dir) {
                 Ok(md) if md.is_dir() => Ok(()),
                 Ok(_) => Err("it isn't a folder".to_owned()),
-                Err(e) => Err(e.to_string()),
+                // The top of a share (\\SHIELD\Photos) can refuse being
+                // looked at itself while listing it works, as Explorer does.
+                Err(e) => match std::fs::read_dir(&dir) {
+                    Ok(_) => Ok(()),
+                    Err(_) => Err(e.to_string()),
+                },
             };
             let _ = tx.send(answer);
         });
@@ -244,9 +275,20 @@ pub fn spawn(app: AppHandle, state: Arc<AppState>) {
         .name("fuji-reach".into())
         .spawn(move || {
             let mut rounds = 0u32;
+            let mut last = std::time::Instant::now();
             loop {
-                std::thread::sleep(EVERY);
-                rounds += 1;
+                std::thread::sleep(Duration::from_secs(1));
+                let asked = LOOK_NOW.swap(false, std::sync::atomic::Ordering::Relaxed);
+                let any_offline = !state.reach.offline.read().is_empty();
+                let due =
+                    last.elapsed() >= EVERY || (any_offline && last.elapsed() >= OFFLINE_EVERY);
+                if !asked && !due {
+                    continue;
+                }
+                if last.elapsed() >= EVERY {
+                    rounds += 1;
+                }
+                last = std::time::Instant::now();
                 let sources = state.lib.sources().unwrap_or_default();
                 let ids: Vec<i64> = sources.iter().map(|s| s.id).collect();
                 state.reach.forget_removed(&ids);
@@ -256,7 +298,16 @@ pub fn spawn(app: AppHandle, state: Arc<AppState>) {
                     let ok = check(&app, &state, source.id, Path::new(&source.path));
                     back |= was_offline && ok;
                 }
+                // Photos waiting to be copied to the library go as soon as
+                // it answers, not at their next try minutes from now.
+                if let Some((_, library)) = crate::sync::waiting_for()
+                    && reachable(Path::new(&library))
+                {
+                    crate::sync::retry_now();
+                }
                 if back {
+                    crate::backup::soon();
+                    crate::network::soon();
                     crate::sidecars::flush(&state);
                     crate::spawn_scan(app.clone(), state.clone());
                     rounds = 0;

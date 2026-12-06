@@ -135,6 +135,14 @@ pub fn waiting_for() -> Option<(usize, String)> {
     WAITING.lock().clone()
 }
 
+/// Set when the library answers again: what waits for it goes now.
+static RETRY_NOW: AtomicBool = AtomicBool::new(false);
+
+/// The library answers again: try what's waiting for it right away.
+pub fn retry_now() {
+    RETRY_NOW.store(true, Ordering::Relaxed);
+}
+
 fn set_waiting(n: usize, library: &Path) {
     *WAITING.lock() = (n > 0).then(|| (n, library.to_string_lossy().into_owned()));
 }
@@ -229,6 +237,11 @@ fn run(
         }
 
         let now = Instant::now();
+        if RETRY_NOW.swap(false, Ordering::Relaxed) {
+            for w in pending.values_mut().filter(|w| w.tries > 0) {
+                w.due = now;
+            }
+        }
         let mut ready = Vec::new();
         pending.retain(|path, w| {
             if now < w.due {

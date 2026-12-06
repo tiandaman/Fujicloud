@@ -783,6 +783,7 @@ export function mockApi(): Api {
     async keepJunk(ids) {
       ids.forEach((id) => keptJunk.add(id));
     },
+    async checkDrives() {},
     async findDuplicates() {
       await delay(500);
       // Copies: photos of one outing saved again, best rated first.

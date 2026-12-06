@@ -63,6 +63,7 @@ export interface Api {
   hideFace(faceId: number): Promise<number>;
   faceUrl(faceId: number): string;
   /** Copies of the same file, and of the same picture saved again. */
+  checkDrives(): Promise<void>;
   findDuplicates(): Promise<DuplicateGroup[]>;
   /** Photos that are probably useless (emits `junk-progress` while measuring). */
   findJunk(): Promise<Junk[]>;
@@ -214,6 +215,7 @@ function tauriApi(): Api {
     hidePeople: (ids, hidden) => invoke('hide_people', { ids, hidden }),
     hideFace: (id) => invoke('hide_face', { id }),
     faceUrl: (id) => `${base}/f/${id}?v=${cacheVersion.n}`,
+    checkDrives: () => invoke('check_drives'),
     findDuplicates: () => invoke('find_duplicates'),
     findJunk: () => invoke('find_junk'),
     keepJunk: (ids) => invoke('keep_junk', { ids }),

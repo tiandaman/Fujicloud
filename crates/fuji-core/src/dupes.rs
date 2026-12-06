@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rayon::prelude::*;
 
@@ -151,11 +152,24 @@ fn path(p: &PhotoRow) -> PathBuf {
     Path::new(&p.folder).join(&p.name)
 }
 
+/// What finding duplicates is busy with, for showing how far along it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Reading files of the same size to see which are the same file.
+    Files,
+    /// Comparing photos smart search finds alike, picture to picture.
+    Pictures,
+}
+
+/// Told how far along a step is: the step, how many done, of how many.
+pub type Progress<'a> = &'a (dyn Fn(Step, usize, usize) + Sync);
+
 /// Pairs of byte-identical files. Only files of the same kind and size are
 /// read, so this is quick unless there really are many copies.
 fn exact_pairs(
     rows: &[&PhotoRow],
     checksum: &(dyn Fn(&Path) -> Option<u128> + Sync),
+    progress: Progress,
 ) -> (Vec<(i64, i64)>, HashMap<i64, u128>) {
     let mut by_size: HashMap<(i64, Kind), Vec<&PhotoRow>> = HashMap::new();
     for p in rows {
@@ -166,9 +180,16 @@ fn exact_pairs(
         .filter(|g| g.len() > 1)
         .flatten()
         .collect();
+    let total = suspects.len();
+    let done = AtomicUsize::new(0);
+    progress(Step::Files, 0, total);
     let sums: HashMap<i64, u128> = suspects
         .par_iter()
-        .filter_map(|p| Some((p.id, checksum(&path(p))?)))
+        .filter_map(|p| {
+            let sum = checksum(&path(p));
+            progress(Step::Files, done.fetch_add(1, Ordering::Relaxed) + 1, total);
+            Some((p.id, sum?))
+        })
         .collect();
     let mut by_sum: HashMap<u128, Vec<i64>> = HashMap::new();
     for (&id, &sum) in &sums {
@@ -218,16 +239,28 @@ pub fn find(
     index: Option<(&Index, f32)>,
     look: &(dyn Fn(i64) -> Option<Look> + Sync),
     checksum: &(dyn Fn(&Path) -> Option<u128> + Sync),
+    progress: Progress,
 ) -> Vec<Group> {
     let shown = candidates(rows);
-    let (exact, sums) = exact_pairs(&shown, checksum);
+    let (exact, sums) = exact_pairs(&shown, checksum, progress);
     let alike = index.map_or_else(Vec::new, |(i, near)| similar_pairs(&shown, i, near));
     let mut ids: Vec<i64> = alike.iter().flat_map(|&(a, b)| [a, b]).collect();
     ids.sort_unstable();
     ids.dedup();
+    let total = ids.len();
+    let done = AtomicUsize::new(0);
+    progress(Step::Pictures, 0, total);
     let looks: HashMap<i64, Look> = ids
         .into_par_iter()
-        .filter_map(|id| Some((id, look(id)?)))
+        .filter_map(|id| {
+            let seen = look(id);
+            progress(
+                Step::Pictures,
+                done.fetch_add(1, Ordering::Relaxed) + 1,
+                total,
+            );
+            Some((id, seen?))
+        })
         .collect();
     let similar: Vec<(i64, i64)> = alike
         .into_iter()
@@ -392,7 +425,13 @@ mod tests {
                 name.len() as u128 * 7 + 2
             })
         };
-        let groups = find(&rows, Some((&index, NEAR_DUPLICATE)), &pictures, &sums);
+        let groups = find(
+            &rows,
+            Some((&index, NEAR_DUPLICATE)),
+            &pictures,
+            &sums,
+            &|_, _, _| {},
+        );
         assert_eq!(
             groups,
             vec![
