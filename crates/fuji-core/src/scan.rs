@@ -976,6 +976,31 @@ mod tests {
         );
     }
 
+    /// "Keep all as they are" for photos deleted in the library folder: one
+    /// in the folder's trash comes back; one deleted for good (a folder
+    /// removed by hand) has nothing to come back from and leaves the
+    /// library, rather than staying as a photo that can't be shown.
+    #[test]
+    fn keeping_everything_puts_back_what_it_can() {
+        let dir = shared_folder();
+        let b = laptop(dir.path());
+        b.set_review(true);
+        crate::discard::to_trash_folder(dir.path(), &dir.path().join("IMG_0002.JPG")).unwrap();
+        std::fs::remove_file(dir.path().join("DSCF0001.RAF")).unwrap();
+        std::fs::remove_file(dir.path().join("DSCF0001.JPG")).unwrap();
+        assert_eq!(rescan(&b).held, 3);
+        let done = b.keep_all_held().unwrap();
+        assert_eq!(
+            (done.restored, done.applied, done.failed.len()),
+            (1, 2, 0),
+            "{done:?}"
+        );
+        assert!(dir.path().join("IMG_0002.JPG").is_file());
+        let left: Vec<String> = b.photos().unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(left, vec!["IMG_0002.JPG".to_owned()]);
+        assert_eq!(b.held_count().unwrap(), 0);
+    }
+
     /// Three PCs on one library, as it's really used: a change made on any
     /// one reaches the other two; a photo deleted on one leaves the others
     /// (reviewing off); a PC that was away comes back to all of it, and

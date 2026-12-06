@@ -1312,9 +1312,9 @@ class Store {
   }
 
   /** Applies the changes in `apply` and rejects those in `reject`. */
-  async resolveReview(apply: number[], reject: number[], everything = false) {
+  async resolveReview(apply: number[], reject: number[], everything = false, keepEverything = false) {
     try {
-      const done = await api.resolveSyncReview(apply, reject, everything);
+      const done = await api.resolveSyncReview(apply, reject, everything, keepEverything);
       await this.loadReview();
       if (!this.review.length) this.reviewOpen = false;
       const parts = [

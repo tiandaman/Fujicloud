@@ -72,7 +72,8 @@ export interface Api {
   /** Changes other PCs made, waiting to be applied or rejected. */
   syncReview(): Promise<{ changes: SyncChange[]; total: number }>;
   /** With `everything`, takes every change waiting, the ones not listed too. */
-  resolveSyncReview(apply: number[], reject: number[], everything?: boolean): Promise<SyncResolved>;
+  /** `everything`: take every held change; `keepEverything`: keep this PC as it is for all of them. */
+  resolveSyncReview(apply: number[], reject: number[], everything?: boolean, keepEverything?: boolean): Promise<SyncResolved>;
   /** The thumbnail of a photo by id (one that may be out of the grid). */
   thumbUrlById(id: number): string;
   /** Moves photos (with their twins and sidecars) to the Recycle Bin. */
@@ -205,7 +206,7 @@ function tauriApi(): Api {
     emptyTrash: (ns) => invoke('empty_trash', { ns: ns ?? null }),
     trashThumbUrl: (t) => `${base}/x/${t.n}?v=${encodeURIComponent(t.name)}.${t.size}`,
     syncReview: () => invoke('sync_review'),
-    resolveSyncReview: (apply, reject, everything = false) => invoke('resolve_sync_review', { apply, reject, everything }),
+    resolveSyncReview: (apply, reject, everything = false, keepEverything = false) => invoke('resolve_sync_review', { apply, reject, everything, keepEverything }),
     deletePhotos: (ids) => invoke('delete_photos', { ids }),
     exportPhotos: (ids, preset, location, folder) => invoke('export_photos', { ids, preset, location, folder }),
     dragPrepare(ids) {

@@ -1101,10 +1101,47 @@ async fn photo_problem(state: Shared<'_>, id: i64) -> CmdResult<Option<String>> 
         if kind == Kind::Video {
             return Ok(None);
         }
-        Ok(fuji_core::decode::diagnose(&path, kind))
+        let Some(why) = fuji_core::decode::diagnose(&path, kind) else {
+            return Ok(None);
+        };
+        Ok(Some(match complete_copy(&state, id, &path) {
+            Some(other) => format!(
+                "{why} A complete copy of this photo is in the library: {}. This one can go.",
+                other.display()
+            ),
+            None => format!(
+                "{why} If the phone or camera still has it, copying it in again brings the whole photo back."
+            ),
+        }))
     })
     .await
     .map_err(err)?
+}
+
+/// Another photo in the library with the same name before its extension
+/// (IMG_4799.JPG and IMG_4799.HEIC) that opens: the whole of a photo that
+/// came through incomplete. Only photos of the same day are compared.
+fn complete_copy(state: &AppState, id: i64, path: &Path) -> Option<PathBuf> {
+    let stem = |p: &Path| {
+        p.file_stem()
+            .map(|s| s.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
+    };
+    let want = stem(path);
+    let photos = state.lib.photos().ok()?;
+    let day = photos
+        .iter()
+        .find(|p| p.id == id)
+        .and_then(|p| p.taken_at)
+        .map(|t| t.div_euclid(86_400));
+    photos
+        .iter()
+        .filter(|p| p.id != id && p.kind != Kind::Video)
+        .filter(|p| day.is_none() || p.taken_at.map(|t| t.div_euclid(86_400)) == day)
+        .map(|p| (PathBuf::from(&p.folder).join(&p.name), p.kind))
+        .filter(|(other, _)| stem(other) == want && !state.reach.covers(other))
+        .find(|(other, kind)| other.exists() && fuji_core::decode::diagnose(other, *kind).is_none())
+        .map(|(other, _)| other)
 }
 
 #[tauri::command]
@@ -1871,9 +1908,16 @@ async fn resolve_sync_review(
     apply: Vec<i64>,
     reject: Vec<i64>,
     everything: bool,
+    keep_everything: Option<bool>,
 ) -> CmdResult<fuji_core::review::Resolved> {
     let state = state.inner().clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
+        // "Keep all as they are", the ones not shown too.
+        if keep_everything == Some(true) {
+            let done = state.lib.keep_all_held().map_err(err)?;
+            log::info!("changes from other PCs, all kept: {done:?}");
+            return CmdResult::Ok(done);
+        }
         // "Take all", the ones not shown too.
         let apply = if everything {
             state.lib.held_ids().map_err(err)?

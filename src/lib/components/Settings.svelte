@@ -158,6 +158,9 @@
               <div class="grow">
                 <span class="truncate" title={inbox.path}>{folderName(inbox.path)}</span>
                 <small class="mono faint truncate">{inbox.path}</small>
+                {#if draft.importTo && store.sources.some((s) => inside(inbox.path, s.path)) && !inside(inbox.path, draft.importTo)}
+                  <small class="warn">Also a library folder above, so its photos show twice once copied. Remove it from Library (its files stay).</small>
+                {/if}
               </div>
               <label
                 class="cleanup"

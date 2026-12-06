@@ -12,6 +12,12 @@
   });
 
   const h = $derived(store.health);
+  /** Folders both in the library and an inbox: their photos show twice once copied in. */
+  const twice = $derived.by(() => {
+    const to = store.settings?.importTo;
+    const inboxes = store.settings?.inboxes ?? [];
+    return to ? store.sources.filter((s) => inboxes.some((i) => inside(i.path, s.path)) && !inside(s.path, to)) : [];
+  });
   const b = $derived(store.backup ?? h?.backup ?? null);
 
   function close() {
@@ -111,6 +117,15 @@
         h.databaseProblem ? { label: 'Open log folder', run: () => api.openLogFolder() } : undefined,
       )}
 
+      {#if twice.length}
+        {@render row('warn', `${twice.map((s) => s.label).join(' and ')} ${twice.length === 1 ? 'is' : 'are'} both in the library and an inbox`, 'Photos copied from an inbox into the library show twice in All Photos: once where they arrived, once in the library. Remove the inbox from Library in Settings (its files aren’t touched) to see each photo once.', {
+          label: 'Settings',
+          run: () => {
+            close();
+            store.settingsOpen = true;
+          },
+        })}
+      {/if}
       {#if h.offline.length}
         {@render row('warn', `${h.offline.join(', ')} can’t be reached`, 'Its photos browse from the cache; changes are saved when it’s back.', { label: 'Look again', run: () => api.rescan() })}
       {:else}

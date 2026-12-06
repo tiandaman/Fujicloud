@@ -681,8 +681,12 @@ export function mockApi(): Api {
     async syncReview() {
       return { changes: review, total: review.length };
     },
-    async resolveSyncReview(apply, reject, everything) {
+    async resolveSyncReview(apply, reject, everything, keepEverything) {
       if (everything) apply = review.map((c) => c.id);
+      if (keepEverything) {
+        apply = review.filter((c) => c.removed && !c.restorable).map((c) => c.id);
+        reject = review.filter((c) => !(c.removed && !c.restorable)).map((c) => c.id);
+      }
       const done: SyncResolved = { applied: 0, kept: 0, restored: 0, failed: [] };
       for (const c of review.filter((c) => apply.includes(c.id) || reject.includes(c.id))) {
         const take = apply.includes(c.id);

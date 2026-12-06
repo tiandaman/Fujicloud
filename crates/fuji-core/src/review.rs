@@ -426,6 +426,24 @@ impl Library {
         Ok((out, total))
     }
 
+    /// Keeps this PC as it is for every held change: marks stay, and photos
+    /// deleted elsewhere are put back from the library folder's trash. One
+    /// that isn't in the trash is gone for good, with nothing to put back:
+    /// it's taken out of the library rather than left as a photo that can't
+    /// be shown.
+    pub fn keep_all_held(&self) -> Result<Resolved, Error> {
+        let roots = self.roots()?;
+        let (mut gone, mut keep) = (Vec::new(), Vec::new());
+        for id in self.held_ids()? {
+            if self.held_removed(id)? && self.trashed_copy(id, &roots)?.is_none() {
+                gone.push(id);
+            } else {
+                keep.push(id);
+            }
+        }
+        self.resolve_held(&gone, &keep)
+    }
+
     /// Applies these held changes (`apply`) and rejects those (`reject`).
     pub fn resolve_held(&self, apply: &[i64], reject: &[i64]) -> Result<Resolved, Error> {
         let mut done = Resolved::default();

@@ -18,28 +18,35 @@
   // here. Everything starts as "take", as it would without reviewing.
   let keep = $state<Record<number, boolean>>({});
   const kept = (c: SyncChange) => keep[c.id] ?? false;
-  const keptCount = $derived(changes.filter(kept).length);
 
-  function setAll(value: boolean) {
-    const next: Record<number, boolean> = {};
-    for (const c of changes) next[c.id] = value && (!c.removed || c.restorable);
-    keep = next;
-  }
+  /** Deleted for good on the other PC: nothing to put back, only to take out. */
+  const gone = (c: SyncChange) => c.removed && !c.restorable;
+  const keptCount = $derived(changes.filter((c) => kept(c) && !gone(c)).length);
 
   function done() {
     const apply: number[] = [];
     const reject: number[] = [];
-    for (const c of changes) (kept(c) ? reject : apply).push(c.id);
+    for (const c of changes) (kept(c) && !gone(c) ? reject : apply).push(c.id);
     store.resolveReview(apply, reject);
   }
 
   async function takeEverything() {
     const ok = await store.ask(
       `Take all ${total.toLocaleString()} changes?`,
-      'Every change from the other PC is applied here, the ones not shown too: photos deleted there are removed from this library as well.',
+      'Every change from the other PC is made here too, the ones further down as well: stars, picks and albums as it has them, and photos deleted there are taken out of this library.',
       'Take all',
     );
     if (ok) store.resolveReview([], [], true);
+  }
+
+  async function keepEverything() {
+    const ok = await store.ask(
+      `Keep all ${total.toLocaleString()} as they are here?`,
+      'Stars, picks and albums stay as this PC has them, and deleted photos are put back from the library folder’s trash. Photos deleted for good (not in the trash) have nothing to put back, so they’re taken out of this library.',
+      'Keep all',
+      'Cancel',
+    );
+    if (ok) store.resolveReview([], [], false, true);
   }
 
   function close() {
@@ -85,18 +92,17 @@
       Kept photos stay as they are on this PC.
     </p>
     <div class="all">
-      <button class="btn subtle" onclick={() => setAll(false)}>Take all</button>
-      <button class="btn subtle" onclick={() => setAll(true)}>Keep all as they are</button>
+      <button class="btn" onclick={takeEverything}>Take all {total.toLocaleString()}…</button>
+      <button class="btn" onclick={keepEverything}>Keep all {total.toLocaleString()} as they are…</button>
       {#if more > 0}
-        <span class="faint paging">Showing the first {changes.length} of {total.toLocaleString()}. Done decides these; the rest come next.</span>
-        <button class="btn subtle" onclick={takeEverything}>Take all {total.toLocaleString()}…</button>
+        <span class="faint paging">Or choose one by one: the first {changes.length} are below, Done decides them, and the rest come next.</span>
       {/if}
     </div>
   </header>
 
   <div class="list">
     {#if deleted.length}
-      <h3>Deleted on another PC · {deleted.length}</h3>
+      <h3>Deleted from the library folder · {deleted.length}</h3>
       {#each deleted as c (c.id)}
         <div class="row" class:kept={kept(c)}>
           <img src={api.thumbUrlById(c.id)} alt="" loading="lazy" />
@@ -108,17 +114,16 @@
               {#if !c.restorable}<span class="chip note" title="It isn't in the library folder's .fujicloud-trash, so it was deleted for good">Can't be put back</span>{/if}
             </span>
           </div>
-          <div class="seg" role="radiogroup" aria-label="Deletion of {c.name}">
-            <button role="radio" aria-checked={!kept(c)} class:on={!kept(c)} onclick={() => (keep[c.id] = false)}>Delete here too</button>
-            <button
-              role="radio"
-              aria-checked={kept(c)}
-              class:on={kept(c)}
-              disabled={!c.restorable}
-              title={c.restorable ? 'Put the file back from the library folder’s trash' : 'The file isn’t in the library folder’s trash'}
-              onclick={() => (keep[c.id] = true)}>Put it back</button
-            >
-          </div>
+          {#if gone(c)}
+            <span class="gone faint" title="The file isn't in the library folder's .fujicloud-trash: it was deleted for good, so Done takes it out of this library">Taken out of the library</span>
+          {:else}
+            <div class="seg" role="radiogroup" aria-label="Deletion of {c.name}">
+              <button role="radio" aria-checked={!kept(c)} class:on={!kept(c)} onclick={() => (keep[c.id] = false)}>Delete here too</button>
+              <button role="radio" aria-checked={kept(c)} class:on={kept(c)} title="Put the file back from the library folder’s trash" onclick={() => (keep[c.id] = true)}
+                >Put it back</button
+              >
+            </div>
+          {/if}
         </div>
       {/each}
     {/if}
@@ -154,6 +159,11 @@
 </div>
 
 <style>
+  .gone {
+    flex: none;
+    font-size: 12px;
+    white-space: nowrap;
+  }
   .scrim {
     position: fixed;
     inset: 0;
