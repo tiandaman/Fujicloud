@@ -135,6 +135,8 @@ export interface Settings {
   reviewSync: boolean;
   /** File pets under the named pet they're most like more readily. */
   petsBold: boolean;
+  /** Read every copy back in full to check it. */
+  thoroughCopies: boolean;
   /** Closing the window keeps the app running by the clock; null until asked. */
   runInBackground: boolean | null;
   editorPath: string | null;
@@ -353,6 +355,7 @@ export type Collection =
   | { type: 'rejected' }
   | { type: 'recent' }
   | { type: 'favorites' }
+  | { type: 'movies' }
   | { type: 'album'; id: number }
   | { type: 'duplicates' }
   | { type: 'cleanup' }

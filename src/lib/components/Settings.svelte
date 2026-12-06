@@ -203,6 +203,13 @@
           <span class="tabular value">{draft.parallelCopies}</span>
         </div>
       </label>
+      <label class="row toggle">
+        <div>
+          <span>Check every copy byte for byte <Help {...help.thorough} /></span>
+          <small class="faint">Reads each copy back in full. Slower over Wi-Fi; off, copies are checked by size and both ends.</small>
+        </div>
+        <input type="checkbox" class="switch" bind:checked={draft.thoroughCopies} />
+      </label>
       {#if store.sync?.waiting}
         <p class="warn">
           <Icon name="offline" size={14} /> The library can't be reached. {store.sync.waiting} photo{store.sync.waiting === 1 ? '' : 's'} will be copied
@@ -247,7 +254,7 @@
         <div class="row">
           <div class="grow">
             <span>
-              {#if store.backup.running}Backing up… {store.backup.total ? `${formatCount(store.backup.done)} of ${formatCount(store.backup.total)} files` : 'looking for changes'}
+              {#if store.backup.running}Backing up… {store.backup.total ? `${formatCount(store.backup.done)} of ${formatCount(store.backup.total)} photos` : 'looking for changes'}
               {:else if store.backup.lastBackedUp}Last backed up {formatAgo(store.backup.lastBackedUp)}
               {:else}Not backed up yet{/if}
             </span>

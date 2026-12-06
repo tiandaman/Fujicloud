@@ -98,7 +98,8 @@ of images. It works just as well with a library on one PC's own disk.
 - **Camera and phone sync over your network:** new shots that land in an inbox folder
   (the camera's PC AutoSave folder, iCloud for Windows' *iCloud Photos* folder, or any
   other) are copied into the library, filed as `YYYY/YYYY-MM-DD/`, several files at
-  a time. Every copy is checked against the original. Thumbnails and previews are
+  a time. Every copy is checked against the original (by size and both ends; in full
+  with *Check every copy byte for byte*). Thumbnails and previews are
   rendered from the local copy *while* it uploads, so a new photo can be browsed the
   moment it arrives. Optionally the inbox file goes to the Recycle Bin once its copy
   checks out (never for iCloud, where that would delete it from the phone).

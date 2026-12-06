@@ -269,6 +269,7 @@ export function mockApi(): Api {
     writeXmp: true,
     reviewSync: true,
     petsBold: false,
+    thoroughCopies: false,
     runInBackground: null,
     editorPath: null,
     editRaw: true,

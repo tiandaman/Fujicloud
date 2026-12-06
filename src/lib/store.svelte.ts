@@ -321,6 +321,7 @@ class Store {
       : c.type === 'rejected' ? (p) => p.flag === -1
       : c.type === 'recent' ? (p) => p.addedAt >= recent
       : c.type === 'favorites' ? (p) => p.favorite
+      : c.type === 'movies' ? (p) => p.kind === 'video' && kept(p)
       : c.type === 'album' ? (p) => ids!.has(p.id)
       : c.type === 'source' ? (p) => p.sourceId === c.id
       : c.type === 'film' ? (p) => p.filmSim === c.value
@@ -497,7 +498,7 @@ class Store {
   });
 
   counts = $derived.by(() => {
-    let picks = 0, rated = 0, rejected = 0, recent = 0, all = 0, places = 0, favorites = 0;
+    let picks = 0, rated = 0, rejected = 0, recent = 0, all = 0, places = 0, favorites = 0, movies = 0;
     const since = Date.now() / 1000 - 7 * 86400;
     for (const p of this.photos) {
       if (this.folded(p)) continue;
@@ -508,8 +509,9 @@ class Store {
       if (p.addedAt >= since) recent++;
       if (p.lat != null && p.flag !== -1) places++;
       if (p.favorite) favorites++;
+      if (p.kind === 'video' && p.flag !== -1) movies++;
     }
-    return { all, picks, rated, rejected, recent, places, favorites };
+    return { all, picks, rated, rejected, recent, places, favorites, movies };
   });
 
   collectionTitle = $derived.by(() => {
@@ -521,6 +523,7 @@ class Store {
       case 'rejected': return 'Rejected';
       case 'recent': return 'Recently Added';
       case 'favorites': return 'Favourites';
+      case 'movies': return 'Movies';
       case 'album': return this.albumById.get(c.id)?.name ?? 'Album';
       case 'duplicates': return 'Duplicates';
       case 'cleanup': return 'Clean up';

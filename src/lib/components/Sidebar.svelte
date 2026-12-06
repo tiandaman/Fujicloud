@@ -48,6 +48,7 @@
     { c: { type: 'all' }, label: 'All Photos', icon: 'photos', count: () => store.counts.all },
     { c: { type: 'recent' }, label: 'Recently Added', icon: 'clock', count: () => store.counts.recent },
     { c: { type: 'favorites' }, label: 'Favourites', icon: 'heart', count: () => store.counts.favorites },
+    { c: { type: 'movies' }, label: 'Movies', icon: 'video', count: () => store.counts.movies },
     { c: { type: 'map' }, label: 'Places', icon: 'globe', count: () => store.counts.places },
     { c: { type: 'picks' }, label: 'Picks', icon: 'flag', count: () => store.counts.picks },
     { c: { type: 'rated' }, label: 'Rated', icon: 'star', count: () => store.counts.rated },
@@ -422,7 +423,7 @@
       >
         <span class:pulse={store.backup.running}><Icon name="backup" size={13} /></span>
         <span class="truncate">
-          {#if store.backup.running}Backing up{store.backup.total ? ` · ${formatCount(store.backup.done)} of ${formatCount(store.backup.total)} files` : '…'}
+          {#if store.backup.running}Backing up{store.backup.total ? ` · ${formatCount(store.backup.done)} of ${formatCount(store.backup.total)} photos` : '…'}
           {:else if store.backup.lastBackedUp}Backed up {formatAgo(store.backup.lastBackedUp, now)}{store.backup.error ? ' · needs attention' : ''}
           {:else}Not backed up yet{/if}
         </span>

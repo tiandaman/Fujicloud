@@ -1962,6 +1962,7 @@ fn save_settings(app: AppHandle, state: Shared, mut settings: Settings) -> CmdRe
     };
     state.lib.set_review(settings.review_sync);
     state.lib.set_bold_pets(settings.pets_bold);
+    fuji_core::ingest::set_thorough(settings.thorough_copies);
     let new_backup = settings.backup_to != state.settings.read().backup_to;
     *state.settings.write() = settings;
     if new_backup {
@@ -2247,6 +2248,7 @@ pub fn run() {
             use_models(&state);
             state.lib.set_review(state.settings.read().review_sync);
             state.lib.set_bold_pets(state.settings.read().pets_bold);
+            fuji_core::ingest::set_thorough(state.settings.read().thorough_copies);
 
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {

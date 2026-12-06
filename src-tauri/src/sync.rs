@@ -100,6 +100,14 @@ struct Waiting {
     tries: u32,
 }
 
+/// Photos being copied into the library right now: the backup waits
+/// meanwhile rather than sharing the network with it.
+static IMPORTING: AtomicBool = AtomicBool::new(false);
+
+pub fn importing() -> bool {
+    IMPORTING.load(Ordering::Relaxed)
+}
+
 /// One import at a time: when settings change, the new one waits for the
 /// one before to finish the photo it's on, rather than both copying the
 /// same photos at once (and both showing their progress).
@@ -276,8 +284,10 @@ fn run(
             .map(|m| m.len())
             .sum();
         let started = Instant::now();
+        IMPORTING.store(true, Ordering::Relaxed);
         let (imported, failed) =
             pool.install(|| import_batch(&app, &state, &inboxes, &files, &library, &status, &stop));
+        IMPORTING.store(false, Ordering::Relaxed);
         log::info!(
             "import: {} of {} to {} in {} ({} for {} MB, {} at a time); {} to try again",
             imported,

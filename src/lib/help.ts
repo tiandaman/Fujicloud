@@ -24,8 +24,12 @@ export const help = {
     example: '\\\\NAS\\Photos, or D:\\Photos for a library on this PC only.',
   },
   parallel: {
-    text: 'How many photos are copied to the library at the same time while importing. Higher is usually faster over a network; too high on Wi-Fi just makes the copies compete. Only affects importing.',
+    text: 'How many photos are copied to the library at the same time while importing. Higher is usually faster over a network; too high on Wi-Fi just makes the copies compete. Only affects importing. The biggest speed-up is a network cable: a drive and a PC both on Wi-Fi share one radio, so each gets half of it at best.',
     example: 'About 4 on Wi-Fi, 6 to 8 on a wired PC.',
+  },
+  thorough: {
+    text: 'Every photo copied (into the library or the backup) is read back over the network and compared with the original, byte for byte. Off, each copy is checked by its size and its first and last parts, which catches a copy that was cut short or not written, at a fraction of the reading. Either way, an inbox photo is only moved to the Recycle Bin after a full comparison, and the backup is read back in full every month.',
+    example: 'On Wi-Fi, 300 photos take about half as long with this off.',
   },
   backup: {
     text: 'A second, separate folder that Fujicloud copies the whole library into and checks every month. Nobody works in it, and nothing is ever deleted from it, so a photo deleted or spoiled in the library is still here. Needs its own folder beside the library, not inside it. Turn it on on one PC only.',
@@ -86,6 +90,7 @@ export const viewHelp: Record<string, string> = {
   all: 'Every photo in every library folder, once, sorted by the date it was taken. A RAW with its JPEG, or a Live Photo with its movie, is one photo. E.g. a photo taken in 2019 and copied in today goes under 2019; Recently Added shows it at the top.',
   recent: 'Photos that arrived in the last week, newest arrivals first. Watch it to see photos coming in from other PCs. E.g. a card copied in on the laptop shows here on the desktop within seconds.',
   favorites: 'Photos you marked with the heart (press . or click ♡).',
+  movies: 'Every movie in the library, by the date it was filmed. A Live Photo\'s short movie stays with its picture and isn\'t listed here. E.g. a birthday video from the phone.',
   map: 'Photos on a map, by where they were taken.',
   picks: 'Photos you picked (press P): the ones worth keeping or sharing.',
   rated: 'Photos with at least one star.',

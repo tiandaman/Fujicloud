@@ -36,6 +36,10 @@ pub struct Settings {
     /// filed without asking, a few more wrongly.
     #[serde(default)]
     pub pets_bold: bool,
+    /// Read every copy back in full to check it (slower over Wi-Fi); off,
+    /// copies are checked by size and both ends. See `ingest::set_thorough`.
+    #[serde(default)]
+    pub thorough_copies: bool,
     /// Closing the window keeps the app running by the clock (syncing,
     /// backing up and analysing carry on). Unset until asked, at the first
     /// close.
@@ -73,6 +77,7 @@ impl Default for Settings {
             write_xmp: true,
             review_sync: true,
             pets_bold: false,
+            thorough_copies: false,
             run_in_background: None,
             editor_path: None,
             edit_raw: true,

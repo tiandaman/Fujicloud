@@ -124,18 +124,61 @@ pub fn same_content(a: &Path, b: &Path) -> std::io::Result<bool> {
     Ok(checksum(a)? == checksum(b)?)
 }
 
-/// Copies like [`copy`], then reads the copy back and compares it with the
-/// original before giving it its real name. A bad copy (a flaky network
-/// write) is thrown away and tried once more.
+/// Whether every copy is read back in full and compared with the original
+/// (see [`copy_verified`]). Off, a copy is checked by its size and its first
+/// and last stretches, which is all a copy over a network can get wrong in
+/// practice (cut short, or not written), at a fraction of the reading: on
+/// Wi-Fi, reading every copy back halves how fast photos go. Nothing is
+/// deleted on the strength of it: an inbox file is compared byte for byte
+/// before it's moved to the Recycle Bin, and the backup is read back in
+/// full by its monthly check.
+static THOROUGH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_thorough(on: bool) {
+    THOROUGH.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How much of each end of a file the quick check compares.
+const ENDS: u64 = 256 << 10;
+
+/// The first and last [`ENDS`] bytes of a file, and its size.
+fn ends(path: &Path) -> std::io::Result<(u64, Vec<u8>)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut out = Vec::new();
+    (&mut file).take(ENDS.min(len)).read_to_end(&mut out)?;
+    if len > ENDS {
+        file.seek(SeekFrom::Start(len.saturating_sub(ENDS).max(ENDS)))?;
+        file.read_to_end(&mut out)?;
+    }
+    Ok((len, out))
+}
+
+/// Copies like [`copy`], then checks the copy against the original before
+/// giving it its real name: in full when thorough checking is on (see
+/// [`set_thorough`]), else by size and its two ends. A bad copy (a flaky
+/// network write) is thrown away and tried once more.
 pub fn copy_verified(src: &Path, dest: &Path) -> Result<(), Error> {
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir)?;
     }
     let part = part_path(dest);
-    let want = checksum(src)?;
+    let thorough = THOROUGH.load(std::sync::atomic::Ordering::Relaxed);
+    let want = if thorough {
+        (0, Vec::new(), checksum(src)?)
+    } else {
+        let (len, bytes) = ends(src)?;
+        (len, bytes, 0)
+    };
     for attempt in 1..=2 {
         fs::copy(src, &part)?;
-        if checksum(&part)? == want {
+        let good = if thorough {
+            checksum(&part)? == want.2
+        } else {
+            ends(&part)? == (want.0, want.1.clone())
+        };
+        if good {
             fs::rename(&part, dest)?;
             return Ok(());
         }
@@ -168,6 +211,21 @@ mod tests {
         let dest = dir.path().join("lib/2026/a.JPG");
         copy_verified(&src, &dest).unwrap();
         assert!(same_content(&src, &dest).unwrap());
+        // A bigger file, both ways of checking.
+        let big: Vec<u8> = (0..(ENDS as usize * 3)).map(|i| (i % 253) as u8).collect();
+        let src_big = dir.path().join("b.RAF");
+        fs::write(&src_big, &big).unwrap();
+        for thorough in [false, true] {
+            set_thorough(thorough);
+            let dest = dir.path().join(format!("lib/{thorough}.RAF"));
+            copy_verified(&src_big, &dest).unwrap();
+            assert_eq!(fs::read(&dest).unwrap(), big);
+        }
+        set_thorough(false);
+        let (len, bytes) = ends(&src_big).unwrap();
+        assert_eq!((len, bytes.len()), (big.len() as u64, 2 * ENDS as usize));
+        assert_eq!(&bytes[..ENDS as usize], &big[..ENDS as usize]);
+        assert_eq!(&bytes[ENDS as usize..], &big[big.len() - ENDS as usize..]);
         assert!(!part_path(&dest).exists());
         assert_ne!(
             part_path(&dest.with_file_name("DSCF0001.JPG")),

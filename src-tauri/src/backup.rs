@@ -315,6 +315,33 @@ fn check_pass(app: &AppHandle, state: &AppState) {
     backup.save();
 }
 
+/// For each of `jobs` (in order), how many photos the jobs up to and
+/// including it make: a RAW and its JPEG, a Live Photo's picture and movie,
+/// and a photo's sidecar are one photo, as the library shows them.
+fn units(jobs: &[backup::Job]) -> Vec<usize> {
+    let mut seen = std::collections::HashSet::new();
+    jobs.iter()
+        .map(|job| {
+            let key = (
+                job.src.parent().map(Path::to_path_buf),
+                job.src
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_lowercase()),
+            );
+            seen.insert(key);
+            seen.len()
+        })
+        .collect()
+}
+
+/// Photos covered once `done` jobs are.
+fn photos_done(units: &[usize], done: usize) -> usize {
+    done.checked_sub(1)
+        .and_then(|i| units.get(i))
+        .copied()
+        .unwrap_or(0)
+}
+
 fn pass(app: &AppHandle, state: &AppState) {
     let Some(dest) = target(state) else {
         return;
@@ -394,14 +421,29 @@ fn pass(app: &AppHandle, state: &AppState) {
         );
     }
     let started = Instant::now();
-    let still_wanted = || target(state).as_deref() == Some(dest.as_path());
+    let still_wanted = || {
+        // Photos being copied into the library go first: both at once over
+        // Wi-Fi share its speed, and new photos are what's wanted soonest.
+        let mut waited = false;
+        while crate::sync::importing() && target(state).as_deref() == Some(dest.as_path()) {
+            if !waited {
+                log::info!("backup: waiting while photos are copied into the library");
+                waited = true;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        target(state).as_deref() == Some(dest.as_path())
+    };
     let last_emit = Mutex::new(Instant::now());
+    let units = units(&jobs);
     let report = backup::run(
         &jobs,
         &|done, total| {
             let mut last = last_emit.lock();
             if done == total || last.elapsed() > Duration::from_millis(500) {
                 *last = Instant::now();
+                // Counted in photos, as the library counts them.
+                let (done, total) = (photos_done(&units, done), photos_done(&units, total));
                 backup.update(app, state, |s| (s.done, s.total) = (done, total));
             }
         },
