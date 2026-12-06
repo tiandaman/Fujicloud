@@ -4,6 +4,7 @@
   import type { GroupKey, Kind, SortKey } from '../types';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
+  import { windowDrag } from '../window';
 
   let search: HTMLInputElement;
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -94,7 +95,7 @@
   }
 </script>
 
-<header class="toolbar">
+<header class="toolbar" use:windowDrag>
   <button class="icon-btn" class:on={!store.sidebar} title="Toggle sidebar" onclick={() => (store.sidebar = !store.sidebar)}>
     <Icon name="sidebar" size={17} />
   </button>
@@ -263,7 +264,7 @@
     align-items: center;
     gap: 6px;
     height: 52px;
-    padding: 0 12px 0 10px;
+    padding: 0 calc(var(--controls-w) + 6px) 0 10px;
     flex: none;
     border-bottom: 1px solid var(--sep);
   }

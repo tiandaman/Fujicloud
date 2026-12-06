@@ -18,6 +18,7 @@
   import Toolbar from './lib/components/Toolbar.svelte';
   import Viewer from './lib/components/Viewer.svelte';
   import Welcome from './lib/components/Welcome.svelte';
+  import WindowControls from './lib/components/WindowControls.svelte';
   import { store } from './lib/store.svelte';
   import type { Label } from './lib/types';
 
@@ -163,6 +164,7 @@
   </div>
 {/if}
 <Toasts />
+<WindowControls />
 
 <style>
   .app {

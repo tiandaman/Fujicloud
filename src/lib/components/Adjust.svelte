@@ -6,6 +6,7 @@
   import { api } from '../api';
   import { store } from '../store.svelte';
   import Icon from './Icon.svelte';
+  import { windowDrag } from '../window';
   import type { Edit, Photo } from '../types';
 
   let { photo, onclose }: { photo: Photo; onclose: () => void } = $props();
@@ -256,7 +257,7 @@
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydown={onKey} />
 
 <div class="adjust" role="dialog" aria-modal="true" aria-label="Crop and adjust">
-  <header class="top">
+  <header class="top" use:windowDrag>
     <button class="btn ghost" onclick={onclose}>Cancel</button>
     <div class="title">
       <strong>Crop &amp; adjust</strong>
@@ -373,7 +374,7 @@
     grid-template-columns: 1fr minmax(0, auto) 1fr;
     align-items: center;
     gap: 16px;
-    padding: 0 14px;
+    padding: 0 calc(var(--controls-w) + 6px) 0 14px;
     z-index: 2;
   }
   .title {

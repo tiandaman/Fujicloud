@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '../api';
+  import { windowDrag } from '../window';
   import { kindLabel } from '../format';
   import { store } from '../store.svelte';
   import type { Photo } from '../types';
@@ -219,7 +220,7 @@
 {/snippet}
 
 <div class="compare" bind:this={root} role="dialog" aria-modal="true" aria-label="Compare before and after">
-  <header class="bar">
+  <header class="bar" use:windowDrag>
     <button class="back" onclick={close}><Icon name="back" size={18} stroke={2} /><span>Done</span></button>
 
     <div class="seg" role="radiogroup" aria-label="Compare mode">
@@ -321,7 +322,7 @@
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    padding: 0 14px 0 8px;
+    padding: 0 calc(var(--controls-w) + 6px) 0 8px;
   }
   .back {
     justify-self: start;

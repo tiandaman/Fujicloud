@@ -3,6 +3,7 @@
   import Help from './Help.svelte';
   import type { Snippet } from 'svelte';
   import { api } from '../api';
+  import { windowDrag } from '../window';
   import { filmGradient } from '../film';
   import { countryName, recipeSummary, recipeTitle } from '../recipe';
   import { formatAgo, formatBytes, formatCount, plural } from '../format';
@@ -203,7 +204,7 @@
 {/snippet}
 
 <nav class="sidebar">
-  <div class="brand">
+  <div class="brand" use:windowDrag>
     <img src="/icon.svg" alt="" width="22" height="22" />
     <span>Fujicloud</span>
     {#if store.version}

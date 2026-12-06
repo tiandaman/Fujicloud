@@ -21,6 +21,9 @@
   --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
   --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
   --radius-sm: 6px;
+  /* The app's own title bar: height, and room kept for the window buttons. */
+  --titlebar-h: 52px;
+  --controls-w: 138px;
   --radius: 10px;
   --radius-lg: 14px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);

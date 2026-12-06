@@ -6,6 +6,7 @@
   import Icon from './Icon.svelte';
   import Adjust from './Adjust.svelte';
   import InfoPanel from './InfoPanel.svelte';
+  import { windowDrag } from '../window';
   import Stars from './Stars.svelte';
   import { FAILED, KEPT, RUNNING, canStream, playStream, type Playing } from '../stream';
   import type { Photo } from '../types';
@@ -612,6 +613,7 @@
   {#if photo}
     <header
       class="bar"
+      use:windowDrag
       class:show={chrome}
       role="toolbar"
       tabindex="-1"
@@ -857,7 +859,7 @@
     align-items: center;
     gap: 16px;
     height: 56px;
-    padding: 0 14px 0 8px;
+    padding: 0 calc(var(--controls-w) + 6px) 0 8px;
     background: linear-gradient(to bottom, rgba(11, 11, 12, 0.85), rgba(11, 11, 12, 0));
     opacity: 0;
     transform: translateY(-6px);

@@ -20,6 +20,8 @@
         "minHeight": 620,
         "center": true,
         "transparent": true,
+        "decorations": false,
+        "shadow": true,
         "theme": "Dark",
         "dragDropEnabled": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-features=PlatformHEVCDecoderSupport --autoplay-policy=no-user-gesture-required"
