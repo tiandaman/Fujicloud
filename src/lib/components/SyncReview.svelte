@@ -32,18 +32,18 @@
 
   async function takeEverything() {
     const ok = await store.ask(
-      `Take all ${total.toLocaleString()} changes?`,
-      'Every change from the other PC is made here too, the ones further down as well: stars, picks and albums as it has them, and photos deleted there are taken out of this library.',
-      'Take all',
+      `Accept all ${total.toLocaleString()} changes?`,
+      'This PC gets every change the other PC made, the ones further down too: its stars, picks and albums, and the photos it deleted are removed here as well.',
+      'Accept all',
     );
     if (ok) store.resolveReview([], [], true);
   }
 
   async function keepEverything() {
     const ok = await store.ask(
-      `Keep all ${total.toLocaleString()} as they are here?`,
-      'Stars, picks and albums stay as this PC has them, and deleted photos are put back from the library folder’s trash. Photos deleted for good (not in the trash) have nothing to put back, so they’re taken out of this library.',
-      'Keep all',
+      `Decline all ${total.toLocaleString()} changes?`,
+      'This PC stays as it is: stars, picks and albums stay as they are here, and deleted photos are put back from the library folder’s trash. Photos deleted for good (not in the trash) can’t be put back, so they’re removed from this library.',
+      'Decline all',
       'Cancel',
     );
     if (ok) store.resolveReview([], [], false, true);
@@ -115,8 +115,8 @@
   <header>
     <h2 id="review-title"><Icon name="sync" size={17} /> Changes from other PCs</h2>
     <p class="hint">
-      Another PC (or Lightroom) changed {plural(total, 'photo')} in the library. Nothing here has changed yet: choose what to take.
-      Kept photos stay as they are on this PC.
+      Another PC (or Lightroom) changed {plural(total, 'photo')} in the library. Nothing has changed on this PC yet: accept the
+      changes you want here, and decline the rest.
     </p>
     {#if busy}
       <div class="busy" role="status" aria-live="polite">
@@ -126,10 +126,10 @@
       </div>
     {/if}
     <div class="all" class:hidden={!!busy}>
-      <button class="btn" onclick={takeEverything}>Take all {total.toLocaleString()}…</button>
-      <button class="btn" onclick={keepEverything}>Keep all {total.toLocaleString()} as they are…</button>
+      <button class="btn" onclick={takeEverything}>Accept all {total.toLocaleString()}…</button>
+      <button class="btn" onclick={keepEverything}>Decline all {total.toLocaleString()}…</button>
       {#if more > 0}
-        <span class="faint paging">Or choose one by one: the first {changes.length} are below, Done decides them, and the rest come next.</span>
+        <span class="faint paging">Or choose one by one: the first {changes.length} are below, Done settles them, and the rest come next.</span>
       {/if}
     </div>
   </header>
@@ -151,7 +151,7 @@
             </div>
           </button>
           {#if gone(c)}
-            <span class="gone faint" title="The file isn't in the library folder's .fujicloud-trash: it was deleted for good, so Done takes it out of this library">Taken out of the library</span>
+            <span class="gone faint" title="The file isn't in the library folder's .fujicloud-trash: it was deleted for good, so Done removes it from this library">Removed from this library</span>
           {:else}
             <div class="seg" role="radiogroup" aria-label="Deletion of {c.name}">
               <button role="radio" aria-checked={!kept(c)} class:on={!kept(c)} onclick={() => (keep[c.id] = false)}>Delete here too</button>
@@ -181,8 +181,8 @@
             </div>
           </button>
           <div class="seg" role="radiogroup" aria-label="Change to {c.name}">
-            <button role="radio" aria-checked={!kept(c)} class:on={!kept(c)} onclick={() => (keep[c.id] = false)}>Take</button>
-            <button role="radio" aria-checked={kept(c)} class:on={kept(c)} onclick={() => (keep[c.id] = true)}>Keep mine</button>
+            <button role="radio" aria-checked={!kept(c)} class:on={!kept(c)} title="Make the other PC's change here too" onclick={() => (keep[c.id] = false)}>Accept</button>
+            <button role="radio" aria-checked={kept(c)} class:on={kept(c)} title="Leave this photo as it is on this PC" onclick={() => (keep[c.id] = true)}>Decline</button>
           </div>
         </div>
       {/each}
@@ -190,7 +190,7 @@
   </div>
 
   <footer>
-    <span class="faint">{changes.length - keptCount} to take · {keptCount} to keep</span>
+    <span class="faint">{changes.length - keptCount} accepted · {keptCount} declined</span>
     <button class="btn subtle" onclick={close}>Later</button>
     <button class="btn primary" disabled={!!busy} onclick={done}>{busy ? 'Working…' : 'Done'}</button>
   </footer>

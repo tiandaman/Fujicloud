@@ -86,12 +86,12 @@ of images. It works just as well with a library on one PC's own disk.
   PC (or Lightroom) changed stars, picks, labels, favourites or albums, or deleted
   photos, *N changes from other PCs · Review* appears in the sidebar. The overview shows
   each photo with what would change (★2 → ★5, Pick → Reject, added to an album, deleted)
-  and lets you take it or keep yours, photo by photo. A deletion you turn down puts the
+  and lets you accept or decline it, photo by photo. A deletion you decline puts the
   file back from the library folder's `.fujicloud-trash`. A RAW+JPEG pair is one change.
   It says which PC made each change and when. Changes to different things merge:
   stars set on one PC and an album added on another both survive, and only where both
   changed the same thing does the later one win.
-  Switch it off in Settings to take everything as it comes. Other PCs' changes are
+  Switch it off in Settings to accept everything as it comes. Other PCs' changes are
   looked for at start, on *Rescan*, and when you come back to the window after a
   while. Saving what the models found, or a name, never writes this PC's stars or
   albums over another's: the file is checked first, and its marks are left as they are.

@@ -48,7 +48,7 @@ export const help = {
     example: 'You give DSCF0042.RAF 5 stars on the laptop: DSCF0042.xmp is saved beside it in the shared library, and the desktop shows 5 stars.',
   },
   review: {
-    text: 'When another PC changed stars, picks, labels, albums or deleted photos, show what changed and let you take or skip each one, instead of taking it all straight away.',
+    text: 'When another PC changed stars, picks, labels, albums or deleted photos, show what changed and let you accept or decline each one, instead of accepting it all straight away.',
     example: 'Laptop 2 deleted 10 photos and rated 40: the desktop asks before deleting or re-rating anything.',
   },
   background: {

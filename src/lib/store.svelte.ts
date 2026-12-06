@@ -1328,8 +1328,8 @@ class Store {
       await this.loadReview();
       if (!this.review.length) this.reviewOpen = false;
       const parts = [
-        done.applied && `${plural(done.applied, 'change')} applied`,
-        done.kept && `${plural(done.kept, 'photo')} kept as ${done.kept === 1 ? 'it was' : 'they were'}`,
+        done.applied && `${plural(done.applied, 'change')} accepted`,
+        done.kept && `${done.kept.toLocaleString()} declined`,
         done.restored && `${plural(done.restored, 'photo')} put back`,
       ].filter(Boolean);
       if (parts.length) this.toast(parts.join(' · '));
