@@ -139,6 +139,8 @@ export interface Settings {
   thoroughCopies: boolean;
   /** Closing the window keeps the app running by the clock; null until asked. */
   runInBackground: boolean | null;
+  /** New versions install by themselves (unless false). */
+  autoUpdate?: boolean | null;
   editorPath: string | null;
   editRaw: boolean;
   smartSearch: boolean;
@@ -163,6 +165,18 @@ export interface Models {
   recommended: ModelLevel;
   /** Where each analysis runs on this PC. */
   split: Split;
+}
+
+/** Keeping the app up to date (see the app's `update`). */
+export interface UpdateStatus {
+  current: string;
+  phase: 'idle' | 'checking' | 'upToDate' | 'downloading' | 'ready' | 'installing' | 'error';
+  version: string | null;
+  notes: string | null;
+  done: number;
+  total: number;
+  error: string | null;
+  checkedAt: number | null;
 }
 
 export type Analysis = 'smartSearch' | 'faces' | 'pets' | 'text';

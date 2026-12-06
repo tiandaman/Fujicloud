@@ -1,6 +1,6 @@
 import type { Chunk } from './stream';
 import { cacheVersion } from './version.svelte';
-import type { Album, BackupStatus, Bootstrap, CacheInfo, Deleted, Detail, DuplicateGroup, Exported, ExportPreset, FaceInPhoto, FacesStatus, Hit, Health, Junk, Label, LogEntry, ModelChoice, Models, Person, PetsStatus, Photo, RecipeRow, Settings, SmartStatus, Source, Subject, TextStatus, SyncChange, SyncResolved, Trash, TrashItem } from './types';
+import type { Album, BackupStatus, Bootstrap, CacheInfo, Deleted, Detail, DuplicateGroup, Exported, ExportPreset, FaceInPhoto, FacesStatus, Hit, Health, Junk, Label, LogEntry, ModelChoice, Models, Person, PetsStatus, Photo, RecipeRow, Settings, SmartStatus, Source, Subject, TextStatus, SyncChange, SyncResolved, Trash, TrashItem, UpdateStatus } from './types';
 
 export interface Api {
   /** False when running in a plain browser against mock data. */
@@ -134,6 +134,9 @@ export interface Api {
   /** Chooses how big a model each analysis uses; a change analyses photos again. */
   setModels(choice: ModelChoice): Promise<Models>;
   getModels(): Promise<Models>;
+  updateStatus(): Promise<UpdateStatus>;
+  checkForUpdate(): Promise<UpdateStatus>;
+  installUpdate(): Promise<void>;
   searchSmart(query: string): Promise<Hit[]>;
   similarPhotos(id: number): Promise<Hit[]>;
   pickFolder(title: string): Promise<string | null>;
@@ -267,6 +270,9 @@ function tauriApi(): Api {
     setSmartGpu: (enabled) => invoke('set_smart_gpu', { enabled }),
     setModels: (choice) => invoke('set_models', { choice }),
     getModels: () => invoke('get_models'),
+    updateStatus: () => invoke('update_status'),
+    checkForUpdate: () => invoke('check_for_update'),
+    installUpdate: () => invoke('install_update'),
     searchSmart: (query) => invoke('search_smart', { query }),
     similarPhotos: (id) => invoke('similar_photos', { id }),
     async pickFolder(title) {

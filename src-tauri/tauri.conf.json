@@ -51,5 +51,16 @@
         "installMode": "currentUser"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA3NzE3Q0EwNEMwMzVDOUUKUldTZVhBTk1vSHh4Qi8rbWJNQlQ3T1FVZVViZ2pjbjNuNTV5MlJjY3RMYkhRSm5wQ3ZyRW9POG4K",
+      "endpoints": [
+        "https://github.com/tiandaman/Fujicloud/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

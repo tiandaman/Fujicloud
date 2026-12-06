@@ -102,6 +102,28 @@
     void [s?.smartSearch, s?.faces, s?.pets, s?.readText, s?.smartGpu];
     void store.refreshModels();
   });
+
+  function updateLine(): string {
+    const u = store.update;
+    if (!u) return '';
+    const when = u.checkedAt ? ` · checked ${formatAgo(u.checkedAt)}` : '';
+    switch (u.phase) {
+      case 'checking':
+        return 'Looking for a new version…';
+      case 'downloading':
+        return `Downloading ${u.version}…${u.total ? ` ${formatBytes(u.done)} of ${formatBytes(u.total)}` : ''}`;
+      case 'ready':
+        return `${u.version} is downloaded and ready${u.notes ? `: ${u.notes}` : ''}`;
+      case 'installing':
+        return `Installing ${u.version}…`;
+      case 'upToDate':
+        return `Up to date${when}`;
+      case 'error':
+        return `Couldn't check for updates${when}`;
+      default:
+        return 'Looks for new versions a few minutes after starting, then every 6 hours.';
+    }
+  }
 </script>
 
 {#snippet again(kind: Subject)}
@@ -334,6 +356,34 @@
           <small class="faint">Importing, syncing, backing up and analysing carry on. The icon by the clock opens the window again; right-click it to quit.</small>
         </div>
         <input type="checkbox" class="switch" checked={draft.runInBackground === true} onchange={(e) => (draft.runInBackground = e.currentTarget.checked)} />
+      </label>
+    </section>
+
+    <section>
+      <h3><Icon name="down" size={16} /> Updates</h3>
+      <div class="row">
+        <div class="grow">
+          <span>Fujicloud {store.update?.current || store.version} <Help {...help.updates} /></span>
+          <small class="faint">{updateLine()}</small>
+          {#if store.update?.phase === 'error' && store.update.error}<small class="warn">{store.update.error}</small>{/if}
+        </div>
+        {#if store.update?.phase === 'ready'}
+          <button class="btn primary" onclick={() => store.installUpdate()}>Restart to update</button>
+        {:else}
+          <button class="btn" disabled={store.update?.phase === 'checking' || store.update?.phase === 'downloading'} onclick={() => store.checkForUpdate()}
+            >Check for updates</button
+          >
+        {/if}
+      </div>
+      {#if store.update?.phase === 'downloading' && store.update.total}
+        <div class="progress"><i style:width="{(store.update.done / store.update.total) * 100}%"></i></div>
+      {/if}
+      <label class="row toggle">
+        <div>
+          <span>Install updates automatically</span>
+          <small class="faint">New versions download by themselves. With the window closed (running by the clock) they install and restart straight away, unless photos are being imported or backed up; with it open, you choose when to restart, or it happens next time you quit.</small>
+        </div>
+        <input type="checkbox" class="switch" checked={draft.autoUpdate !== false} onchange={(e) => (draft.autoUpdate = e.currentTarget.checked)} />
       </label>
     </section>
 

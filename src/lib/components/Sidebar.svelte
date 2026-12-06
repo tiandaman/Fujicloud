@@ -402,6 +402,13 @@
       </div>
     {/if}
 
+    {#if store.update?.phase === 'ready'}
+      <button class="backup-line review" title="Close and open Fujicloud again with the new version (takes a few seconds)" onclick={() => store.installUpdate()}>
+        <Icon name="down" size={13} />
+        <span class="truncate">Update {store.update.version} ready</span>
+        <span class="go">Restart</span>
+      </button>
+    {/if}
     {#if store.review.length}
       <button class="backup-line review" title="Look at what another PC changed before it's applied here" onclick={() => (store.reviewOpen = true)}>
         <Icon name="sync" size={13} />

@@ -33,6 +33,7 @@ import type { Junk,
   Health,
   Trash,
   Models,
+  UpdateStatus,
 } from './types';
 
 export interface Toast {
@@ -194,6 +195,7 @@ class Store {
   /** Named pets, likewise. */
   petNames = $derived(this.pets.filter((p) => p.name).map((p) => p.name!));
   version = $state('');
+  update = $state.raw<UpdateStatus | null>(null);
   /** Bumped when an offline source comes back, so missing thumbnails retry. */
   reachEpoch = $state(0);
 
@@ -621,6 +623,14 @@ class Store {
     await api.listen<number>('pets-learned', (n) => this.toast(`Learned from your names: ${plural(n, 'pet photo')} sorted again`));
     await api.listen<{ step: 'checking' | 'applying'; done: number; total: number }>('review-progress', (p) => {
       if (this.reviewProgress) this.reviewProgress = p;
+    });
+    void api.updateStatus().then((u) => (this.update = u)).catch(() => {});
+    await api.listen<UpdateStatus>('update', (u) => {
+      const wasReady = this.update?.phase === 'ready';
+      this.update = u;
+      if (u.phase === 'ready' && !wasReady) {
+        this.toast(`Fujicloud ${u.version} is ready`, 'info', { label: 'Restart now', run: () => this.installUpdate() });
+      }
     });
     await api.listen<number>('sync-review', async () => {
       const before = this.reviewTotal;
@@ -1385,6 +1395,23 @@ class Store {
     try {
       this.smart = await api.setSmartGpu(enabled);
       if (this.settings) this.settings = { ...this.settings, smartGpu: enabled };
+    } catch (e) {
+      this.toast(String(e), 'error');
+    }
+  }
+
+  async checkForUpdate() {
+    try {
+      this.update = await api.checkForUpdate();
+    } catch (e) {
+      this.toast(String(e), 'error');
+    }
+  }
+
+  /** Installs the downloaded update: the app closes and opens again, up to date. */
+  async installUpdate() {
+    try {
+      await api.installUpdate();
     } catch (e) {
       this.toast(String(e), 'error');
     }

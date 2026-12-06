@@ -14,6 +14,7 @@ mod smart;
 mod sync;
 mod texts;
 mod tray;
+mod update;
 mod watch;
 
 use std::path::{Path, PathBuf};
@@ -1553,6 +1554,28 @@ fn get_models(state: Shared) -> Models {
     models(&state)
 }
 
+#[tauri::command]
+fn update_status(app: AppHandle) -> update::Status {
+    update::status(&app)
+}
+
+/// Looks for a newer version now (and downloads it).
+#[tauri::command]
+fn check_for_update(app: AppHandle, state: Shared) -> update::Status {
+    update::check_now(app.clone(), state.inner().clone());
+    update::status(&app)
+}
+
+/// Installs the downloaded update and restarts.
+#[tauri::command]
+fn install_update(app: AppHandle) -> CmdResult<()> {
+    if update::install(&app) {
+        Ok(())
+    } else {
+        Err("There's no update downloaded yet.".into())
+    }
+}
+
 /// Switches photo analysis between the graphics card and the CPU.
 #[tauri::command]
 fn set_smart_gpu(app: AppHandle, state: Shared, enabled: bool) -> CmdResult<smart::Status> {
@@ -2172,6 +2195,14 @@ fn show_window(app: &AppHandle) {
 }
 
 /// The icon by the clock: click to open, right-click to open or quit.
+/// Quits from the icon by the clock. A downloaded update goes in as it
+/// quits (and starts the app again, up to date).
+fn quit_app(app: &AppHandle) {
+    if !update::install(app) {
+        app.exit(0)
+    }
+}
+
 fn add_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::PredefinedMenuItem;
     use tauri::menu::{Menu, MenuItem};
@@ -2206,7 +2237,7 @@ fn add_tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_window(app),
-            "quit" => app.exit(0),
+            "quit" => quit_app(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -2280,6 +2311,7 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_opener::init())
@@ -2381,6 +2413,7 @@ pub fn run() {
             quiet::spawn(handle.clone(), state.clone());
             watch::spawn(handle.clone(), state.clone());
             backup::start(handle.clone(), state.clone());
+            update::spawn(handle.clone(), state.clone());
             spawn_scan(handle, state);
             Ok(())
         })
@@ -2436,6 +2469,9 @@ pub fn run() {
             set_smart_search,
             set_smart_gpu,
             get_models,
+            update_status,
+            check_for_update,
+            install_update,
             faces_status,
             set_faces,
             list_people,

@@ -2,7 +2,7 @@
 // browser (`npm run dev`) without the Rust backend or a camera.
 
 import type { Api } from './api';
-import type { Album, BackupStatus, Bootstrap, Detail, FaceInPhoto, FacesStatus, Hit, Kind, Label, Models, Person, PetsStatus, Photo, Recipe, RecipeRow, Settings, SmartStatus, Source, TextStatus, SyncChange, SyncResolved, TrashItem } from './types';
+import type { Album, BackupStatus, Bootstrap, Detail, FaceInPhoto, FacesStatus, Hit, Kind, Label, Models, Person, PetsStatus, Photo, Recipe, RecipeRow, Settings, SmartStatus, Source, TextStatus, SyncChange, SyncResolved, TrashItem, UpdateStatus } from './types';
 
 const FILMS = ['Classic Chrome', 'Classic Neg.', 'Provia', 'Velvia', 'Acros', 'Nostalgic Neg.', 'Reala Ace', 'Eterna', 'Astia', 'Pro Neg. Hi', 'Acros +R', 'Monochrome'];
 const FILM_WEIGHTS = [18, 16, 12, 9, 8, 7, 7, 5, 5, 4, 3, 2];
@@ -282,6 +282,7 @@ export function mockApi(): Api {
     cacheVersion: 0,
   };
   const hardware = { processors: 16, memoryGb: 31.8, gpu: 'NVIDIA GeForce RTX 4070 Laptop GPU', gpuMemoryGb: 8 };
+  let appUpdate: UpdateStatus = { current: '0.2.0', phase: 'upToDate', version: null, notes: null, done: 0, total: 0, error: null, checkedAt: Date.now() / 1000 - 3600 };
   // As the app splits the work on 16 threads, 32 GB and an 8 GB card.
   const split = (): Models['split'] => {
     const card = settings.smartGpu;
@@ -885,6 +886,29 @@ export function mockApi(): Api {
     },
     async getModels() {
       return models();
+    },
+    async updateStatus() {
+      return appUpdate;
+    },
+    async checkForUpdate() {
+      appUpdate = { ...appUpdate, phase: 'checking' };
+      setTimeout(() => {
+        appUpdate = { ...appUpdate, phase: 'downloading', version: '0.2.141', notes: 'Review shows progress; click a photo to see it in Explorer', done: 0, total: 9e6 };
+        emit('update', appUpdate);
+        let done = 0;
+        const step = () => {
+          done += 1.5e6;
+          appUpdate = done >= 9e6 ? { ...appUpdate, phase: 'ready', done: 9e6, checkedAt: Date.now() / 1000 } : { ...appUpdate, done };
+          emit('update', appUpdate);
+          if (done < 9e6) setTimeout(step, 150);
+        };
+        setTimeout(step, 150);
+      }, 400);
+      return appUpdate;
+    },
+    async installUpdate() {
+      appUpdate = { ...appUpdate, phase: 'installing' };
+      emit('update', appUpdate);
     },
     async setSmartGpu(enabled) {
       settings = { ...settings, smartGpu: enabled };

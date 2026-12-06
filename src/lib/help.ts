@@ -55,6 +55,10 @@ export const help = {
     text: 'Closing the window leaves Fujicloud running by the clock, so importing, syncing, backing up and analysing carry on. It runs light: the window is closed for real (it\'s most of the memory), Windows is told it\'s background work so it never slows anything else, and the analysis models leave memory when idle. If something serious needs you (the library out of reach with photos waiting, damaged photos, no backup for days), a Windows notification says so. Click the icon to open; right-click it to quit.',
     example: 'Close it on the desktop at night: photos added from a laptop are backed up and analysed by morning, and if the network drive was off, a notification says so.',
   },
+  updates: {
+    text: 'Fujicloud checks GitHub for a new version a few minutes after it starts and every 6 hours. A new version downloads in the background and is only installed if it carries Fujicloud\'s signature. Your library, settings and photos are left as they are.',
+    example: 'Close the window on every PC at night: by morning each one has installed the new version and is running again by the clock.',
+  },
   models: {
     text: 'How big the models that look at your photos are. Bigger is more accurate but slower and a bigger download. It\'s chosen from this PC\'s processor, memory and graphics card.',
     example: 'A laptop without a graphics card is best on Standard; a desktop with an NVIDIA card can use Best.',

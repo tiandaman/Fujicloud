@@ -45,6 +45,10 @@ pub struct Settings {
     /// close.
     #[serde(default)]
     pub run_in_background: Option<bool>,
+    /// New versions are downloaded and installed by themselves (on unless
+    /// switched off). See `update`.
+    #[serde(default)]
+    pub auto_update: Option<bool>,
     /// Explicit editor path; Photoshop is auto-detected when unset.
     pub editor_path: Option<PathBuf>,
     /// Open the RAF (via Camera Raw) instead of the JPEG for RAW+JPEG pairs.
@@ -79,6 +83,7 @@ impl Default for Settings {
             pets_bold: false,
             thorough_copies: false,
             run_in_background: None,
+            auto_update: None,
             editor_path: None,
             edit_raw: true,
             smart_search: false,

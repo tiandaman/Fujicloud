@@ -209,6 +209,20 @@ the repo's *Actions* tab, download **Fujicloud-Windows-installer**, and run the
 `.exe` (per-user install, no admin needed) or the `.msi`. The version shown next to
 *Fujicloud* in the sidebar ends in the build number: `v0.2.29` came from Build #29.
 
+**Updates install themselves.** Every build of `main` that passes its checks is
+published as a GitHub release with a signed installer and `latest.json`. Installed
+copies look for it a few minutes after starting and every 6 hours, download it in the
+background, and check its signature against the key built into the app. With the
+window closed (running by the clock) they install and restart straight away, unless
+photos are being imported or backed up; with it open, *Update ready · Restart* appears
+in the sidebar, and it goes in the next time the app is quit. Settings → Updates has
+*Check for updates* and a switch to turn automatic installs off.
+
+Signing needs the repository secret `TAURI_SIGNING_PRIVATE_KEY` (the private key made
+with `npx tauri signer generate`; its public half is in `src-tauri/tauri.conf.json`).
+Without it, builds still make installers, but they aren't signed for updating and no
+release is published.
+
 ## Set up your library and camera sync
 
 1. **Choose where the library lives.** For one PC, any folder on it. For several PCs
