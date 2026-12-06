@@ -451,7 +451,7 @@
     onwheel={onWheel}
     use:marquee={boxSelect}
   >
-    <div class="canvas" bind:this={canvas} style:height="{layout.height + (store.selection.size ? 96 : 0)}px">
+    <div class="canvas" bind:this={canvas} style:height="{layout.height + (store.selection.size || store.collection.type === 'duplicates' ? 96 : 0)}px">
       {#each visible.headers as row (row.section!.key)}
         <header class="section" style:transform="translateY({row.y}px)">
           <h2>{row.section!.title}</h2>
@@ -466,7 +466,10 @@
             <button class="section-action" onclick={row.section!.second.run}>{row.section!.second.label}</button>
           {/if}
           {#if row.section!.action}
-            <button class="section-action" onclick={row.section!.action.run}>{row.section!.action.label}</button>
+            <button class="section-action" class:danger={row.section!.action.danger} onclick={row.section!.action.run}>
+              {#if row.section!.action.danger}<Icon name="trash" size={12} />{/if}
+              {row.section!.action.label}
+            </button>
           {/if}
         </header>
       {/each}
@@ -757,6 +760,21 @@
     margin-left: 0;
     background: none;
     color: var(--text-3);
+  }
+  /* Two side by side: together at the right. */
+  .section-action:not(.select) + .section-action {
+    margin-left: 0;
+  }
+  .section-action.danger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(255, 69, 58, 0.16);
+    color: #ff8a80;
+  }
+  .section-action.danger:hover {
+    background: rgba(255, 69, 58, 0.28);
+    color: #ffd7d4;
   }
   .section-action.select.on {
     color: var(--accent);

@@ -619,7 +619,7 @@ impl Library {
         {
             let mut insert = tx.prepare_cached(
                 "INSERT INTO faces (photo_id, x, y, w, h, score, embedding, kind)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)",
             )?;
             let mut update = tx.prepare_cached(
                 "UPDATE faces SET x = ?2, y = ?3, w = ?4, h = ?5, score = ?6, embedding = ?7
@@ -655,7 +655,7 @@ impl Library {
         }
         tx.execute(
             &format!(
-                "INSERT OR REPLACE INTO {} (photo_id, model) VALUES (?1, ?2)",
+                "INSERT OR REPLACE INTO {} (photo_id, model) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)",
                 subject.scans()
             ),
             params![photo_id, model],

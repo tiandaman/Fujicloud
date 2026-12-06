@@ -1220,6 +1220,20 @@ mod tests {
         assert_eq!((tags.rating, tags.flag), (3, 1));
     }
 
+    /// A photo deleted while a scan was looking over its folder: what the
+    /// scan then records about it is let go, not an error.
+    #[test]
+    fn photos_deleted_mid_scan_are_let_go() {
+        let dir = shared_folder();
+        let lib = laptop(dir.path());
+        let img = photo(&lib, "IMG_0002.JPG").id;
+        lib.remove_photos(&[img]).unwrap();
+        lib.hold_changes(&[(img, Tags::default(), 0)]).unwrap();
+        lib.import_text(img, "m", "hello").unwrap();
+        lib.import_embedding(img, "m", &[1, 2]).unwrap();
+        assert_eq!(lib.held_count().unwrap(), 0);
+    }
+
     /// A crop made on one PC is in the sidecar as Lightroom's own, and the
     /// other PC shows it; undoing it travels too.
     #[test]

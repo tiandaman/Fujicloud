@@ -786,6 +786,11 @@ export function mockApi(): Api {
     },
     async deletePhotos(ids) {
       const gone = withPairs(ids);
+      for (let i = 0; i <= gone.size; i += Math.max(1, Math.ceil(gone.size / 20))) {
+        emit('delete-progress', { done: i, total: gone.size });
+        await delay(120);
+      }
+      emit('delete-progress', { done: gone.size, total: gone.size });
       photos = photos.filter((p) => !gone.has(p.id));
       albums = albums.map((a) => ({ ...a, ids: a.ids.filter((x) => !gone.has(x)) }));
       return { ids: [...gone], places: ['the Recycle Bin'], failed: [] };

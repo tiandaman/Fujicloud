@@ -635,25 +635,61 @@ async fn keep_junk(state: Shared<'_>, ids: Vec<i64>) -> CmdResult<()> {
 #[tauri::command]
 async fn delete_photos(app: AppHandle, state: Shared<'_>, ids: Vec<i64>) -> CmdResult<Deleted> {
     let state = state.inner().clone();
-    let deleted = tauri::async_runtime::spawn_blocking(move || discard_photos(&state, &ids))
-        .await
-        .map_err(err)??;
+    let progress = app.clone();
+    let last = Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    let deleted = tauri::async_runtime::spawn_blocking(move || {
+        discard_photos(&state, &ids, &|done, total| {
+            let mut last = last.lock();
+            if done == 0 || done == total || last.elapsed() > std::time::Duration::from_millis(100)
+            {
+                *last = std::time::Instant::now();
+                let _ = progress.emit("delete-progress", Warm { done, total });
+            }
+        })
+    })
+    .await
+    .map_err(err)??;
     if !deleted.ids.is_empty() {
         let _ = app.emit("library-changed", ());
     }
     Ok(deleted)
 }
 
-fn discard_photos(state: &AppState, ids: &[i64]) -> CmdResult<Deleted> {
-    let ids = state.lib.with_pairs(ids).map_err(err)?;
+/// One photo's files, ready to go.
+struct Doomed {
+    id: i64,
+    name: String,
+    path: PathBuf,
+    files: Vec<PathBuf>,
+    root: PathBuf,
+}
+
+/// Photos handed to the Recycle Bin at once: one Windows file operation is
+/// much quicker than one per photo, and small enough to show progress.
+const RECYCLE_BATCH: usize = 25;
+
+fn discard_photos(
+    state: &AppState,
+    ids: &[i64],
+    progress: &(dyn Fn(usize, usize) + Sync),
+) -> CmdResult<Deleted> {
+    // Both halves of a pair may be asked for: each only once.
+    let mut ids = state.lib.with_pairs(ids).map_err(err)?;
+    ids.sort_unstable();
+    ids.dedup();
     let sources = state.lib.sources().map_err(err)?;
     let mut deleted = Deleted {
         ids: Vec::new(),
         places: Vec::new(),
         failed: Vec::new(),
     };
+    let total = ids.len();
+    progress(0, total);
+    let mut done = 0;
+    let mut doomed = Vec::new();
     for id in ids {
         let Ok(info) = state.lib.file_info(id) else {
+            done += 1;
             continue;
         };
         let name = info
@@ -666,58 +702,83 @@ fn discard_photos(state: &AppState, ids: &[i64]) -> CmdResult<Deleted> {
             deleted
                 .failed
                 .push(format!("{name} (its folder can't be reached)"));
+            done += 1;
             continue;
         };
-        let root = Path::new(&source.path);
         // A RAW+JPEG pair shares one sidecar; whichever goes first takes it.
         let sidecar = xmp::sidecar_path(&info.path, info.kind);
-        let files: Vec<&Path> = [info.path.as_path(), sidecar.as_path()]
-            .into_iter()
+        doomed.push(Doomed {
+            id,
+            name,
+            files: vec![info.path.clone(), sidecar],
+            path: info.path,
+            root: PathBuf::from(&source.path),
+        });
+    }
+    progress(done, total);
+
+    let done = std::cell::Cell::new(done);
+    let gone =
+        |deleted: &mut Deleted, d: &Doomed, result: Result<String, String>, counted: bool| {
+            match result {
+                Ok(place) => {
+                    if !deleted.places.contains(&place) && place != "nowhere" {
+                        deleted.places.push(place);
+                    }
+                    deleted.ids.push(d.id);
+                }
+                Err(e) => {
+                    log::warn!("couldn't delete {}: {e}", d.path.display());
+                    deleted.failed.push(format!("{} ({e})", d.name));
+                }
+            }
+            if !counted {
+                done.set(done.get() + 1);
+                progress(done.get(), total);
+            }
+        };
+
+    let (local, network): (Vec<Doomed>, Vec<Doomed>) =
+        doomed.into_iter().partition(|d| recycles(&d.root));
+    for batch in local.chunks(RECYCLE_BATCH) {
+        let files: Vec<&Path> = batch
+            .iter()
+            .flat_map(|d| d.files.iter().map(PathBuf::as_path))
             .filter(|f| f.exists())
             .collect();
-        let to_folder = || {
-            files
-                .iter()
-                .filter(|f| f.exists())
-                .try_for_each(|f| discard::to_trash_folder(root, f).map(drop))
-                .map(|()| discard::trash_dir(root).display().to_string())
-                .map_err(err)
-        };
-        let result = if files.is_empty() {
-            Ok("nowhere".to_owned()) // already gone
-        } else if recycles(root) {
-            trash::delete_all(&files)
-                .map(|()| "the Recycle Bin".to_owned())
-                .or_else(|e| {
-                    // The Recycle Bin turned it down (a read-only file, one
-                    // OneDrive or iCloud holds, a very long path): the library
-                    // folder's own trash still keeps it to bring back.
-                    log::warn!(
-                        "the Recycle Bin wouldn't take {} ({e}); using the library folder's trash",
-                        info.path.display()
-                    );
-                    for f in &files {
-                        make_writable(f);
-                    }
-                    trash::delete_all(&files)
-                        .map(|()| "the Recycle Bin".to_owned())
-                        .or_else(|_| to_folder())
-                })
-        } else {
-            to_folder()
-        };
-        match result {
-            Ok(place) => {
-                if !deleted.places.contains(&place) && place != "nowhere" {
-                    deleted.places.push(place);
-                }
-                deleted.ids.push(id);
+        if files.is_empty() || trash::delete_all(&files).is_ok() {
+            for d in batch {
+                gone(&mut deleted, d, Ok("the Recycle Bin".to_owned()), false);
             }
-            Err(e) => {
-                log::warn!("couldn't delete {}: {e}", info.path.display());
-                deleted.failed.push(format!("{name} ({e})"));
-            }
+            continue;
         }
+        // One of them was turned down: each on its own, to find which.
+        for d in batch {
+            let result = discard_one(d);
+            gone(&mut deleted, d, result, false);
+        }
+    }
+    // A network drive answers slowly: several at once, each waiting on it.
+    let base = done.get();
+    let moved = std::sync::atomic::AtomicUsize::new(0);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(8)
+        .build()
+        .map_err(err)?;
+    let results: Vec<Result<String, String>> = pool.install(|| {
+        use rayon::prelude::*;
+        network
+            .par_iter()
+            .map(|d| {
+                let result = discard_one(d);
+                let n = moved.fetch_add(1, Ordering::Relaxed) + 1;
+                progress(base + n, total);
+                result
+            })
+            .collect()
+    });
+    for (d, result) in network.iter().zip(results) {
+        gone(&mut deleted, d, result, true);
     }
     state.lib.remove_photos(&deleted.ids).map_err(err)?;
     log::info!(
@@ -727,6 +788,53 @@ fn discard_photos(state: &AppState, ids: &[i64]) -> CmdResult<Deleted> {
         deleted.failed.len()
     );
     Ok(deleted)
+}
+
+/// Moves one photo's files to the Recycle Bin, or for a network drive (or
+/// a file the Recycle Bin won't take), to the library folder's own trash.
+/// Where they went.
+fn discard_one(d: &Doomed) -> Result<String, String> {
+    let files: Vec<&Path> = d
+        .files
+        .iter()
+        .map(PathBuf::as_path)
+        .filter(|f| f.exists())
+        .collect();
+    let to_folder = || {
+        files
+            .iter()
+            .filter(|f| f.exists())
+            .try_for_each(|f| match discard::to_trash_folder(&d.root, f) {
+                // Gone meanwhile (another PC, or Explorer): nothing to do.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                other => other.map(drop),
+            })
+            .map(|()| discard::trash_dir(&d.root).display().to_string())
+            .map_err(err)
+    };
+    if files.is_empty() {
+        Ok("nowhere".to_owned()) // already gone
+    } else if recycles(&d.root) {
+        trash::delete_all(&files)
+            .map(|()| "the Recycle Bin".to_owned())
+            .or_else(|e| {
+                // The Recycle Bin turned it down (a read-only file, one
+                // OneDrive or iCloud holds, a very long path): the library
+                // folder's own trash still keeps it to bring back.
+                log::warn!(
+                    "the Recycle Bin wouldn't take {} ({e}); using the library folder's trash",
+                    d.path.display()
+                );
+                for f in &files {
+                    make_writable(f);
+                }
+                trash::delete_all(&files)
+                    .map(|()| "the Recycle Bin".to_owned())
+                    .or_else(|_| to_folder())
+            })
+    } else {
+        to_folder()
+    }
 }
 
 /// Clears a file's read-only mark, which stops it being deleted.

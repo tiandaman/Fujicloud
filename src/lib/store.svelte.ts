@@ -151,6 +151,8 @@ class Store {
   reviewTotal = $state(0);
   reviewOpen = $state(false);
   /** While changes from other PCs are being made: how far it has got. */
+  /** Photos being moved to the trash: how many done so far. */
+  deleting = $state<{ n: number; done: number; total: number; what: string; where: string } | null>(null);
   reviewProgress = $state<{ step: 'checking' | 'applying'; done: number; total: number } | null>(null);
   /** "Merge with…": who to merge `id` into. */
   /** Merging a person into another, or with `photos`, moving those photos to someone. */
@@ -622,6 +624,9 @@ class Store {
       }
     });
     await api.listen<number>('pets-learned', (n) => this.toast(`Learned from your names: ${plural(n, 'pet photo')} sorted again`));
+    await api.listen<{ done: number; total: number }>('delete-progress', (p) => {
+      if (this.deleting) this.deleting = { ...this.deleting, done: p.done, total: p.total };
+    });
     await api.listen<{ step: 'checking' | 'applying'; done: number; total: number }>('review-progress', (p) => {
       if (this.reviewProgress) this.reviewProgress = p;
     });
@@ -958,8 +963,10 @@ class Store {
         : remote === photos.length
           ? `${they} to a .fujicloud-trash folder in the library folder, since Windows has no Recycle Bin for network drives. Delete that folder to free up the space.`
           : `${they} to the Recycle Bin, or for network drives, to a .fujicloud-trash folder in the library folder.`;
+    if (this.deleting) return this.toast('Still deleting the last ones: a moment');
     const ok = await this.ask(`Delete ${plural(ids.length, what)}?`, where + twins, 'Delete');
     if (!ok) return;
+    this.deleting = { n: ids.length, done: 0, total: ids.length, what, where: remote === 0 ? 'the Recycle Bin' : remote === photos.length ? 'the library’s trash folder' : 'the trash' };
     try {
       const r = await api.deletePhotos(ids);
       const gone = new Set(r.ids);
@@ -981,6 +988,8 @@ class Store {
       }
     } catch (e) {
       this.toast(String(e), 'error');
+    } finally {
+      this.deleting = null;
     }
   }
 
@@ -1633,7 +1642,7 @@ class Store {
           title: g.exact ? 'Identical copies' : 'Copies of the same picture',
           subtitle: `${plural(items.length, 'photo')}${day}`,
           items,
-          action: { label: spare.length === 1 ? 'Keep one, delete the other' : `Keep one, delete the other ${spare.length}`, run: () => this.deleteExtras(spare) },
+          action: { label: spare.length === 1 ? 'Keep the first, delete the other' : `Keep the first, delete the other ${spare.length}`, run: () => this.deleteExtras(spare), danger: true },
           second: { label: extras.length === 1 ? 'Reject the extra' : `Reject the ${extras.length} extras`, run: () => this.flag(-1, extras) },
         },
       ];

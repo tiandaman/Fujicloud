@@ -441,8 +441,8 @@ export interface Section {
   title: string;
   subtitle: string;
   items: Photo[];
-  /** A button in the section's header. */
-  action?: { label: string; run: () => void };
+  /** A button in the section's header (`danger`: it deletes). */
+  action?: { label: string; run: () => void; danger?: boolean };
   /** A second, quieter one. */
   second?: { label: string; run: () => void };
 }

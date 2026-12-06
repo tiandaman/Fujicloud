@@ -79,7 +79,7 @@ impl Library {
         let text = lines.join("\n");
         self.conn.lock().execute(
             "INSERT OR REPLACE INTO texts (photo_id, model, text, norm, edge)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)",
             params![id, model, text, searchable(&text), edge],
         )?;
         Ok(())
@@ -98,7 +98,8 @@ impl Library {
     /// Takes what another PC read, unless this one has read the photo.
     pub fn import_text(&self, id: i64, model: &str, text: &str) -> Result<bool, Error> {
         let n = self.conn.lock().execute(
-            "INSERT OR IGNORE INTO texts (photo_id, model, text, norm) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT OR IGNORE INTO texts (photo_id, model, text, norm)
+             SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)",
             params![id, model, text, searchable(text)],
         )?;
         Ok(n > 0)

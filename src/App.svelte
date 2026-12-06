@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import AlbumPicker from './lib/components/AlbumPicker.svelte';
   import Compare from './lib/components/Compare.svelte';
+  import DupeBar from './lib/components/DupeBar.svelte';
   import Confirm from './lib/components/Confirm.svelte';
   import ExportDialog from './lib/components/ExportDialog.svelte';
   import SyncReview from './lib/components/SyncReview.svelte';
@@ -120,6 +121,9 @@
         {/key}
       {:else}
         <Grid />
+        {#if store.collection.type === 'duplicates' && !store.findingDuplicates && store.allSpares.length && !store.selection.size}
+          <DupeBar />
+        {/if}
         {#if store.showInfo}
           <aside class="info"><InfoPanel ids={store.targets} /></aside>
         {/if}

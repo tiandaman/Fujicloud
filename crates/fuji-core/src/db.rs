@@ -1168,7 +1168,8 @@ impl Library {
             let mut album = tx.prepare_cached("INSERT OR IGNORE INTO albums (name) VALUES (?1)")?;
             let mut join = tx.prepare_cached(
                 "INSERT OR IGNORE INTO album_photos (album_id, photo_id)
-                 SELECT id, ?2 FROM albums WHERE name = ?1",
+                 SELECT id, ?2 FROM albums WHERE name = ?1
+                   AND EXISTS (SELECT 1 FROM photos WHERE id = ?2)",
             )?;
             for item in items {
                 let base = serde_json::to_string(&item.base).unwrap_or_default();
@@ -1573,7 +1574,8 @@ impl Library {
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT OR REPLACE INTO embeddings (photo_id, model, vec) VALUES (?1, ?2, ?3)",
+                "INSERT OR REPLACE INTO embeddings (photo_id, model, vec) SELECT ?1, ?2, ?3
+                 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)",
             )?;
             for (id, blob) in items {
                 stmt.execute(params![id, model, blob])?;

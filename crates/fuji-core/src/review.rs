@@ -191,7 +191,9 @@ impl Library {
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT INTO sync_review (photo_id, removed) VALUES (?1, 1)
+                // (Not for a photo deleted meanwhile, as the folder was looked over.)
+                "INSERT INTO sync_review (photo_id, removed) SELECT ?1, 1
+                 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)
                  ON CONFLICT(photo_id) DO UPDATE SET removed = 1",
             )?;
             for id in gone {
@@ -222,7 +224,8 @@ impl Library {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO sync_review (photo_id, removed, rating, label, flag, favorite, albums,
                                           xmp_mtime, by_name, by_at)
-                 VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 SELECT ?1, 0, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+                 WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?1)
                  ON CONFLICT(photo_id) DO UPDATE SET removed = 0, rating = ?2, label = ?3,
                    flag = ?4, favorite = ?5, albums = ?6, xmp_mtime = ?7, by_name = ?8, by_at = ?9
                  WHERE removed = 0",
