@@ -153,6 +153,11 @@ jobs:
           name: smoke-test-screens
           path: smoke-screens
           if-no-files-found: ignore
+      # Updating: the app starts the installer and closes, and closing can
+      # take a while. The installer must wait for it, not give up.
+      - name: An update waits for the old app to close
+        shell: pwsh
+        run: pwsh scripts/update-test.ps1
       # The checks below run after the upload, so a lint added in a new Rust
       # release never blocks getting an installer.
       - name: Core tests on Windows (incl. ONNX Runtime)
