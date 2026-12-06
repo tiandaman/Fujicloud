@@ -30,7 +30,9 @@ pub fn work<T: Send, R: Send>(
         // memory, decoded.
         let (read_tx, read_rx) = mpsc::sync_channel::<(i64, T)>(lanes + 1);
         let read_rx = Arc::new(Mutex::new(read_rx));
-        let (done_tx, done_rx) = mpsc::channel::<Result<(i64, R), String>>();
+        // And what's been looked at waits only a little for keeping: so
+        // stopping part way leaves few read for nothing.
+        let (done_tx, done_rx) = mpsc::sync_channel::<Result<(i64, R), String>>(lanes * 2);
         for _ in 0..readers {
             let (tx, next, stop, read) = (read_tx.clone(), &next, &stop, &read);
             scope.spawn(move || {
@@ -152,6 +154,8 @@ mod tests {
             },
             |_, id| Ok(id),
             |n, _, _| {
+                // Keeping is the slow part: reading mustn't race ahead.
+                std::thread::sleep(Duration::from_millis(3));
                 kept += 1;
                 Ok(n < 9)
             },
@@ -159,7 +163,7 @@ mod tests {
         .unwrap();
         assert_eq!(kept, 10);
         assert!(
-            read.load(Ordering::SeqCst) < 40,
+            read.load(Ordering::SeqCst) < 30,
             "{}",
             read.load(Ordering::SeqCst)
         );
