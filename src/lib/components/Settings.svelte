@@ -4,6 +4,8 @@
   import { store } from '../store.svelte';
   import type { CacheInfo, ModelChoice, Settings, Subject } from '../types';
   import Icon from './Icon.svelte';
+  import Help from './Help.svelte';
+  import { help } from '../help';
 
   let draft = $state<Settings>(structuredClone($state.snapshot(store.settings!)));
   let cache = $state<CacheInfo | null>(null);
@@ -104,7 +106,7 @@
 
   <div class="body">
     <section>
-      <h3><Icon name="drive" size={16} /> Library</h3>
+      <h3><Icon name="drive" size={16} /> Library <Help {...help.library} /></h3>
       <p class="hint">
         Folders Fujicloud keeps indexed. For the SSD on your NVIDIA Shield, turn on <em>Settings → Device Preferences → Storage →
         Transfer files over local network</em> on the Shield, then add it as <code>\\SHIELD\&lt;drive name&gt;</code>.
@@ -147,7 +149,7 @@
         <div class="node"><Icon name="drive" size={18} /><span>Shield SSD</span></div>
       </div>
       <div class="row top">
-        <span>Inbox folders</span>
+        <span>Inbox folders <Help {...help.inboxes} /></span>
         <div class="grow inboxes">
           {#each draft.inboxes as inbox, i (inbox.path)}
             {@const cloud = isCloud(inbox.path)}
@@ -165,7 +167,7 @@
                   : 'Once the library copy has been checked byte for byte, move the inbox file to the Recycle Bin.'}
               >
                 <input type="checkbox" disabled={cloud} bind:checked={inbox.cleanup} />
-                Free up space
+                Free up space <Help {...help.inboxCleanup} />
               </label>
               <button class="icon-btn" title="Stop watching this folder" onclick={() => draft.inboxes.splice(i, 1)}>
                 <Icon name="x" size={14} />
@@ -185,14 +187,14 @@
         </div>
       </div>
       <label class="row">
-        <span>Copy new photos to</span>
+        <span>Copy new photos to <Help {...help.importTo} /></span>
         <div class="inline grow">
           <input class="field grow" placeholder="\\SHIELD\Samsung_T7\Photos" bind:value={draft.importTo} />
           <button class="btn" onclick={() => pick('importTo', 'Library folder for new photos')}>Browse…</button>
         </div>
       </label>
       <label class="row">
-        <span>Parallel copies</span>
+        <span>Parallel copies <Help {...help.parallel} /></span>
         <div class="inline grow">
           <input type="range" min="1" max="8" bind:value={draft.parallelCopies} class="grow" />
           <span class="tabular value">{draft.parallelCopies}</span>
@@ -220,7 +222,7 @@
         from it, so a photo deleted or spoiled in the library is still there. It can be on the Shield too, beside the library.
       </p>
       <label class="row">
-        <span>Back up to</span>
+        <span>Back up to <Help {...help.backup} /></span>
         <div class="inline grow">
           <input class="field grow" placeholder="E:\Fujicloud Backup (off when empty)" bind:value={draft.backupTo} />
           <button class="btn" onclick={() => pick('backupTo', 'Folder to back the library up to')}>Browse…</button>
@@ -258,35 +260,35 @@
     <section>
       <h3><Icon name="edit" size={16} /> Editing</h3>
       <label class="row">
-        <span>Editor</span>
+        <span>Editor <Help {...help.editor} /></span>
         <div class="inline grow">
           <input class="field grow" placeholder={store.editor ?? 'Photoshop not found. Paste the path to Photoshop.exe'} bind:value={draft.editorPath} />
         </div>
       </label>
       <label class="row toggle">
         <div>
-          <span>Open the RAW for RAW+JPEG pairs</span>
+          <span>Open the RAW for RAW+JPEG pairs <Help {...help.editRaw} /></span>
           <small class="faint">Photoshop opens RAFs in Camera Raw.</small>
         </div>
         <input type="checkbox" class="switch" bind:checked={draft.editRaw} />
       </label>
       <label class="row toggle">
         <div>
-          <span>Write ratings to XMP sidecars</span>
+          <span>Write ratings to XMP sidecars <Help {...help.sidecars} /></span>
           <small class="faint">So stars and colour labels show up in Lightroom, Bridge and Camera Raw, and other PCs get your ratings, albums, names and what the models found (no need to look again). Existing develop settings are kept.</small>
         </div>
         <input type="checkbox" class="switch" bind:checked={draft.writeXmp} />
       </label>
       <label class="row toggle">
         <div>
-          <span>Ask before taking changes from other PCs</span>
+          <span>Ask before taking changes from other PCs <Help {...help.review} /></span>
           <small class="faint">When another PC changes stars, picks, labels, favourites or albums, or deletes photos, see what changed and choose photo by photo what to take. Off takes everything as it comes.</small>
         </div>
         <input type="checkbox" class="switch" bind:checked={draft.reviewSync} />
       </label>
       <label class="row toggle">
         <div>
-          <span>Keep running when the window is closed</span>
+          <span>Keep running when the window is closed <Help {...help.background} /></span>
           <small class="faint">Importing, syncing, backing up and analysing carry on. The icon by the clock opens the window again; right-click it to quit.</small>
         </div>
         <input type="checkbox" class="switch" checked={draft.runInBackground === true} onchange={(e) => (draft.runInBackground = e.currentTarget.checked)} />
@@ -304,7 +306,7 @@
         {@const hw = store.models.hardware}
         <div class="row">
           <div class="grow">
-            <span>Model size</span>
+            <span>Model size <Help {...help.models} /></span>
             <small class="faint">
               This PC: {plural(hw.processors, 'processor')} · {Math.round(hw.memoryGb)} GB memory{hw.gpu ? ` · ${hw.gpu}${hw.gpuMemoryGb >= 1 ? ` (${Math.round(hw.gpuMemoryGb)} GB)` : ''}` : ''}.
               Automatic uses {({ light: 'the light', standard: 'the standard', best: 'the bigger' })[store.models.recommended]} models here.
@@ -335,7 +337,7 @@
       </p>
       <label class="row toggle">
         <div>
-          <span>Enable smart search</span>
+          <span>Enable smart search <Help {...help.smart} /></span>
           <small class="faint">
             {#if !store.smart?.enabled}Off
             {:else if store.smart.phase === 'downloading'}Downloading model… {store.smart.total
@@ -356,7 +358,7 @@
       {/if}
       <label class="row toggle" class:disabled={!store.smart?.gpu}>
         <div>
-          <span>Use the graphics card</span>
+          <span>Use the graphics card <Help {...help.gpu} /></span>
           <small class="faint">
             {#if store.smart?.gpu}
               {store.smart.gpu.name}{store.smart.gpu.vramMb >= 1024 ? ` · ${Math.round(store.smart.gpu.vramMb / 1024)} GB` : ''}. Analyses photos many
@@ -388,7 +390,7 @@
       </p>
       <label class="row toggle">
         <div>
-          <span>Recognise faces</span>
+          <span>Recognise faces <Help {...help.faces} /></span>
           <small class="faint">
             {#if !store.faces?.enabled}Off
             {:else if store.faces.phase === 'downloading'}Downloading models… {store.faces.total ? `${formatBytes(store.faces.done)} of ${formatBytes(store.faces.total)}` : 'connecting'}
@@ -411,7 +413,7 @@
       </p>
       <label class="row toggle">
         <div>
-          <span>Recognise pets</span>
+          <span>Recognise pets <Help {...help.pets} /></span>
           <small class="faint">
             {#if !store.petStatus?.enabled}Off
             {:else if store.petStatus.phase === 'downloading'}Downloading models… {store.petStatus.total
@@ -436,7 +438,7 @@
       </p>
       <label class="row toggle">
         <div>
-          <span>Read text in photos</span>
+          <span>Read text in photos <Help {...help.text} /></span>
           <small class="faint">
             {#if !store.textStatus?.enabled}Off
             {:else if store.textStatus.phase === 'downloading'}Downloading models… {store.textStatus.total
@@ -452,7 +454,7 @@
     </section>
 
     <section>
-      <h3><Icon name="photos" size={16} /> Thumbnail cache</h3>
+      <h3><Icon name="photos" size={16} /> Thumbnail cache <Help {...help.cache} /></h3>
       <div class="row">
         <div class="grow">
           <span>{cache ? formatBytes(cache.bytes) : '…'} on this PC</span>

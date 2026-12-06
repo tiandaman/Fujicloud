@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { viewHelp } from '../help';
   import type { Snippet } from 'svelte';
   import { api } from '../api';
   import { filmGradient } from '../film';
@@ -163,7 +164,7 @@
 </script>
 
 {#snippet item(c: Collection, label: string, count: number | null, lead: Snippet)}
-  <button class="item" class:active={isActive(c)} onclick={() => store.setCollection(c)}>
+  <button class="item" class:active={isActive(c)} title={viewHelp[c.type]} onclick={() => store.setCollection(c)}>
     {@render lead()}
     <span class="label truncate">{label}</span>
     {#if count != null}<span class="count tabular">{formatCount(count)}</span>{/if}
