@@ -1,5 +1,6 @@
 <script lang="ts">
   import { viewHelp } from '../help';
+  import Help from './Help.svelte';
   import type { Snippet } from 'svelte';
   import { api } from '../api';
   import { filmGradient } from '../film';
@@ -164,9 +165,10 @@
 </script>
 
 {#snippet item(c: Collection, label: string, count: number | null, lead: Snippet)}
-  <button class="item" class:active={isActive(c)} title={viewHelp[c.type]} onclick={() => store.setCollection(c)}>
+  <button class="item" class:active={isActive(c)} onclick={() => store.setCollection(c)}>
     {@render lead()}
     <span class="label truncate">{label}</span>
+    {#if viewHelp[c.type]}<Help text={viewHelp[c.type]} quiet />{/if}
     {#if count != null}<span class="count tabular">{formatCount(count)}</span>{/if}
   </button>
 {/snippet}
@@ -420,7 +422,7 @@
       >
         <span class:pulse={store.backup.running}><Icon name="backup" size={13} /></span>
         <span class="truncate">
-          {#if store.backup.running}Backing up{store.backup.total ? ` · ${formatCount(store.backup.done)} of ${formatCount(store.backup.total)}` : '…'}
+          {#if store.backup.running}Backing up{store.backup.total ? ` · ${formatCount(store.backup.done)} of ${formatCount(store.backup.total)} files` : '…'}
           {:else if store.backup.lastBackedUp}Backed up {formatAgo(store.backup.lastBackedUp, now)}{store.backup.error ? ' · needs attention' : ''}
           {:else}Not backed up yet{/if}
         </span>

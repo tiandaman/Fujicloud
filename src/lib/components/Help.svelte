@@ -3,22 +3,39 @@
   // setting does, in plain words, with an example.
   import Icon from './Icon.svelte';
 
-  let { text, example }: { text: string; example?: string } = $props();
+  let { text, example, quiet = false }: { text: string; example?: string; quiet?: boolean } = $props();
   let open = $state(false);
   let pinned = $state(false);
-  let button = $state<HTMLButtonElement>();
+  let button = $state<HTMLElement>();
   let at = $state({ x: 0, y: 0, below: true });
 
   function show() {
     const r = button?.getBoundingClientRect();
     if (!r) return;
-    const width = 300;
+    const width = Math.min(300, innerWidth - 24);
+    // Centred on the ⓘ, kept inside the window.
     const x = Math.min(Math.max(12, r.left + r.width / 2 - width / 2), innerWidth - width - 12);
     // Above when there's no room below.
     const below = r.bottom + 180 < innerHeight;
     at = { x, y: below ? r.bottom + 8 : r.top - 8, below };
     open = true;
   }
+
+  /** Shown at the top of the page, so a dialog it sits in (moved by a
+   *  transform, or cutting off what overflows it) can't push it aside. */
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
+  function toggle(e: Event) {
+    // Inside a label or a button, a click would also do what that does.
+    e.preventDefault();
+    e.stopPropagation();
+    pinned = !pinned;
+    if (pinned) show();
+    else open = false;
+  }
+
   function hide() {
     if (!pinned) open = false;
   }
@@ -37,29 +54,28 @@
   }}
 />
 
-<button
+<!-- A span acting as a button, so it can sit inside a button or a label. -->
+<span
   bind:this={button}
   class="help"
-  type="button"
+  class:quiet
+  role="button"
+  tabindex="0"
   aria-label="What's this?"
   aria-expanded={open}
   onmouseenter={show}
   onmouseleave={hide}
   onfocus={show}
   onblur={() => (pinned = open = false)}
-  onclick={(e) => {
-    // Inside a label, a click would also flip its switch.
-    e.preventDefault();
-    e.stopPropagation();
-    pinned = !pinned;
-    if (pinned) show();
-    else open = false;
+  onclick={toggle}
+  onkeydown={(e) => {
+    if (e.key === 'Enter' || e.key === ' ') toggle(e);
   }}
 >
   <Icon name="info" size={13} />
-</button>
+</span>
 {#if open}
-  <div class="tip" role="tooltip" class:above={!at.below} style:left="{at.x}px" style:top="{at.y}px">
+  <div class="tip" use:portal role="tooltip" class:above={!at.below} style:left="{at.x}px" style:top="{at.y}px">
     <p>{text}</p>
     {#if example}<p class="example"><strong>For example:</strong> {example}</p>{/if}
   </div>
@@ -67,6 +83,7 @@
 
 <style>
   .help {
+    flex: none;
     display: inline-grid;
     place-items: center;
     width: 18px;
@@ -86,10 +103,19 @@
     color: var(--accent);
     background: rgba(255, 255, 255, 0.06);
   }
+  /* In a list, only while the row is pointed at. */
+  .help.quiet {
+    opacity: 0;
+  }
+  :global(:hover) > .help.quiet,
+  .help.quiet:focus-visible,
+  .help.quiet[aria-expanded='true'] {
+    opacity: 1;
+  }
   .tip {
     position: fixed;
     z-index: 200;
-    width: 300px;
+    width: min(300px, calc(100vw - 24px));
     padding: 10px 12px;
     border-radius: 10px;
     background: #2a2a2e;

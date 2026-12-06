@@ -228,7 +228,7 @@
         {/if}
         {@render row(
           b.error ? 'warn' : b.running ? 'busy' : 'ok',
-          b.running ? `Backing up${b.total ? ` · ${formatCount(b.done)} of ${formatCount(b.total)}` : '…'}` : b.lastBackedUp ? `Backed up ${formatAgo(b.lastBackedUp)}` : 'Not backed up yet',
+          b.running ? `Backing up${b.total ? ` · ${formatCount(b.done)} of ${formatCount(b.total)} files` : '…'}` : b.lastBackedUp ? `Backed up ${formatAgo(b.lastBackedUp)}` : 'Not backed up yet',
           b.error ?? `To ${b.target}`,
           b.running ? undefined : { label: 'Back up now', run: () => api.backupNow() },
         )}

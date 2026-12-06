@@ -83,7 +83,7 @@ export const help = {
 
 /** For the sidebar's views: a hover saying what each one shows. */
 export const viewHelp: Record<string, string> = {
-  all: 'Every photo in the library, newest first.',
+  all: 'Every photo in every library folder, once, sorted by the date it was taken. A RAW with its JPEG, or a Live Photo with its movie, is one photo. E.g. a photo taken in 2019 and copied in today goes under 2019; Recently Added shows it at the top.',
   recent: 'Photos that arrived in the last week, newest arrivals first. Watch it to see photos coming in from other PCs. E.g. a card copied in on the laptop shows here on the desktop within seconds.',
   favorites: 'Photos you marked with the heart (press . or click ♡).',
   map: 'Photos on a map, by where they were taken.',
