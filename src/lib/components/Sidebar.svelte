@@ -439,6 +439,23 @@
         </span>
       </button>
     {/if}
+    {#if store.network?.target}
+      {@const net = store.network}
+      <button
+        class="backup-line"
+        class:warn={!!net.error && !net.running}
+        title={net.error ?? `Network drive: this computer's photos are uploaded to ${net.target}`}
+        onclick={() => (store.settingsOpen = true)}
+      >
+        <span class:pulse={net.running}><Icon name="drive" size={13} /></span>
+        <span class="truncate">
+          {#if net.running}Uploading{net.total ? ` · ${formatCount(net.done)} of ${formatCount(net.total)}` : '…'}
+          {:else if net.error}Upload needs attention
+          {:else if net.lastUploaded}Uploaded {formatAgo(net.lastUploaded, now)}
+          {:else}Not uploaded yet{/if}
+        </span>
+      </button>
+    {/if}
     <button class="sync" class:on={store.sync?.active} onclick={() => (store.settingsOpen = true)}>
       <span class="sync-ico" class:pulse={syncing} class:waiting={waiting && !syncing}><Icon name={waiting && !syncing ? 'offline' : 'wifi'} size={15} /></span>
       <div class="grow">
@@ -447,7 +464,9 @@
           {#if syncing}{store.sync?.done ?? 0} of {store.sync?.total ?? 0} copied to library
           {:else if waiting}{waiting} photo{waiting === 1 ? '' : 's'} queued
           {:else if store.sync?.active}Watching for new shots
-          {:else}No inbox folders to watch{/if}
+          {:else if !store.settings?.inboxes.length}No inbox folders to watch
+          {:else if !store.settings?.importTo}No library folder picked to copy to
+          {:else}Inbox folder can't be found on this PC{/if}
         </span>
       </div>
       <Icon name="gear" size={15} />
