@@ -108,6 +108,25 @@ pub fn importing() -> bool {
     IMPORTING.load(Ordering::Relaxed)
 }
 
+/// What importing last said, for the menu of the icon by the clock.
+static LAST: Mutex<Option<SyncStatus>> = Mutex::new(None);
+
+/// What importing is doing, as last told to the window.
+pub fn last_status() -> Option<SyncStatus> {
+    LAST.lock().clone()
+}
+
+/// Importing has stopped (no inbox, or no library to copy into).
+pub fn clear_status() {
+    *LAST.lock() = None;
+}
+
+/// Sends the status to the window, and keeps it for the icon's menu.
+fn tell(app: &AppHandle, status: &SyncStatus) {
+    *LAST.lock() = Some(status.clone());
+    let _ = app.emit("sync", status);
+}
+
 /// Photos waiting for the library to be reachable, and the library.
 static WAITING: Mutex<Option<(usize, String)>> = Mutex::new(None);
 
@@ -161,7 +180,7 @@ fn run(
         waiting: 0,
         error: None,
     };
-    let _ = app.emit("sync", &status);
+    tell(&app, &status);
 
     // Anything that arrived while the app was closed, minus what was
     // already imported (an iCloud folder can hold years of photos).
@@ -272,7 +291,7 @@ fn run(
                 library.display(),
                 fuji_plural(status.waiting, "photo")
             ));
-            let _ = app.emit("sync", &status);
+            tell(&app, &status);
             continue;
         }
 
@@ -288,7 +307,7 @@ fn run(
         status.total += ready.len();
         status.copying = ready.len();
         status.error = None;
-        let _ = app.emit("sync", &status);
+        tell(&app, &status);
 
         let files: Vec<PathBuf> = ready.iter().map(|(p, _)| p.clone()).collect();
         let bytes: u64 = files
@@ -342,7 +361,7 @@ fn run(
         if arriving == 0 {
             status.done = status.total;
         }
-        let _ = app.emit("sync", &status);
+        tell(&app, &status);
     }
 }
 
@@ -391,9 +410,9 @@ fn import_batch(
             }
             let result = fuji_core::guard(|| import_one(state, file, library));
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            let _ = app.emit(
-                "sync",
-                SyncStatus {
+            tell(
+                app,
+                &SyncStatus {
                     done: status.done + n,
                     copying: files.len() - n,
                     ..status.clone()

@@ -12,6 +12,7 @@ mod sidecars;
 mod smart;
 mod sync;
 mod texts;
+mod tray;
 mod watch;
 
 use std::path::{Path, PathBuf};
@@ -2008,6 +2009,7 @@ fn restart_sync(app: &AppHandle, state: &Arc<AppState>) -> CmdResult<()> {
     let (present, missing): (Vec<_>, Vec<_>) =
         settings.inboxes.into_iter().partition(|i| i.path.is_dir());
     let Some(library) = settings.import_to.filter(|_| !present.is_empty()) else {
+        sync::clear_status();
         let _ = app.emit("sync", serde_json::json!({ "active": false }));
         return match missing.first() {
             Some(i) => Err(format!("Inbox folder {} doesn't exist", i.path.display())),
@@ -2101,11 +2103,33 @@ fn show_window(app: &AppHandle) {
 
 /// The icon by the clock: click to open, right-click to open or quit.
 fn add_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::PredefinedMenuItem;
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     let open = MenuItem::with_id(app, "open", "Open Fujicloud", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Fujicloud", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    // What it's doing and what it costs, kept up to date (see `tray`).
+    let line = |id: &str| MenuItem::with_id(app, id, "…", false, None::<&str>);
+    let lines = tray::Lines {
+        sync: line("sync")?,
+        backup: line("backup")?,
+        usage: line("usage")?,
+        data: line("data")?,
+    };
+    let menu = Menu::with_items(
+        app,
+        &[
+            &lines.sync,
+            &lines.backup,
+            &PredefinedMenuItem::separator(app)?,
+            &lines.usage,
+            &lines.data,
+            &PredefinedMenuItem::separator(app)?,
+            &open,
+            &quit,
+        ],
+    )?;
+    tray::start(app.handle().clone(), lines);
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Fujicloud")
         .menu(&menu)
