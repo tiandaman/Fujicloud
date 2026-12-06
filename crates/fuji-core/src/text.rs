@@ -13,13 +13,11 @@
 use std::path::{Path, PathBuf};
 
 use fast_image_resize::{self as fr, images::Image};
-use ort::session::Session;
 use ort::value::Tensor;
-use parking_lot::Mutex;
 
 use crate::Error;
 use crate::decode::Rgb;
-use crate::embed::{cpu_builder, download_files, environment, model_err};
+use crate::embed::{Pool, Run, download_files, model_err};
 
 /// Stored with each photo read.
 pub const MODEL_ID: &str = "pp-ocrv5-mobile";
@@ -81,8 +79,8 @@ pub fn download(dir: &Path, progress: &dyn Fn(u64, u64)) -> Result<(), Error> {
 }
 
 pub struct Reader {
-    finder: Mutex<Session>,
-    reader: Mutex<Session>,
+    finder: Pool,
+    reader: Pool,
     /// What each of the reader's outputs stands for: nothing (the gap
     /// between letters) first, a space last.
     letters: Vec<String>,
@@ -246,22 +244,16 @@ fn turned(image: &Rgb, r: Region) -> Rgb {
 }
 
 impl Reader {
-    pub fn load(dir: &Path, threads: usize) -> Result<Self, Error> {
-        let env = environment()?;
-        let session = |name: &str| -> Result<Session, Error> {
-            let file = dir_for(dir).join(name);
-            let fail = |e: &dyn std::fmt::Display| Error::Model(format!("{}: {e}", file.display()));
-            let builder = Session::builder(&env).map_err(|e| fail(&e))?;
-            let mut builder = cpu_builder(builder, threads).map_err(|e| fail(&e))?;
-            builder.commit_from_file(&file).map_err(|e| fail(&e))
-        };
+    pub fn load(dir: &Path, run: impl Into<Run>) -> Result<Self, Error> {
+        let run = run.into();
+        let session = |name: &str| Pool::load(&dir_for(dir).join(name), run);
         let letters = letters(&std::fs::read_to_string(dir_for(dir).join("rec.yml"))?);
         if letters.len() < 100 {
             return Err(Error::Model("the text reader's alphabet is missing".into()));
         }
         Ok(Self {
-            finder: Mutex::new(session("det.onnx")?),
-            reader: Mutex::new(session("rec.onnx")?),
+            finder: session("det.onnx")?,
+            reader: session("rec.onnx")?,
             letters,
         })
     }
@@ -279,7 +271,7 @@ impl Reader {
         );
         let tensor =
             Tensor::from_array(([1usize, 3, h as usize, w as usize], input)).map_err(model_err)?;
-        let mut session = self.finder.lock();
+        let mut session = self.finder.get();
         let name = session.inputs()[0].name().to_owned();
         let outputs = session
             .run(ort::inputs![name => tensor])
@@ -321,7 +313,7 @@ impl Reader {
         let input = planes(&small, [0.5; 3], [0.5; 3]);
         let tensor = Tensor::from_array(([1usize, 3, LINE_HEIGHT as usize, w as usize], input))
             .map_err(model_err)?;
-        let mut session = self.reader.lock();
+        let mut session = self.reader.get();
         let name = session.inputs()[0].name().to_owned();
         let outputs = session
             .run(ort::inputs![name => tensor])

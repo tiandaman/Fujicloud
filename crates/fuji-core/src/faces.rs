@@ -10,13 +10,11 @@
 use std::path::{Path, PathBuf};
 
 use fast_image_resize::{self as fr, images::Image};
-use ort::session::Session;
 use ort::value::Tensor;
-use parking_lot::Mutex;
 
 use crate::Error;
 use crate::decode::Rgb;
-use crate::embed::{cpu_builder, download_files, environment, model_err};
+use crate::embed::{Pool, Run, download_files, model_err};
 
 /// Stored with each photo searched: a new model searches every photo again.
 pub const MODEL_ID: &str = "scrfd-10g+arcface-w600k-r50";
@@ -144,24 +142,18 @@ pub fn download(dir: &Path, variant: &Variant, progress: &dyn Fn(u64, u64)) -> R
 }
 
 pub struct FaceModels {
-    detector: Mutex<Session>,
-    recogniser: Mutex<Session>,
+    detector: Pool,
+    recogniser: Pool,
 }
 
 impl FaceModels {
-    /// Loads the downloaded models (CPU).
-    pub fn load(dir: &Path, variant: &Variant, threads: usize) -> Result<Self, Error> {
-        let env = environment()?;
-        let session = |name: &str| -> Result<Session, Error> {
-            let path = dir_for(dir).join(name);
-            let fail = |e: &dyn std::fmt::Display| Error::Model(format!("{}: {e}", path.display()));
-            let builder = Session::builder(&env).map_err(|e| fail(&e))?;
-            let mut builder = cpu_builder(builder, threads).map_err(|e| fail(&e))?;
-            builder.commit_from_file(&path).map_err(|e| fail(&e))
-        };
+    /// Loads the downloaded models, on the CPU or the graphics card. On the
+    /// graphics card, failing to start is an error (callers fall back).
+    pub fn load(dir: &Path, variant: &Variant, run: impl Into<Run>) -> Result<Self, Error> {
+        let run = run.into();
         Ok(Self {
-            detector: Mutex::new(session(DETECTOR)?),
-            recogniser: Mutex::new(session(variant.recogniser)?),
+            detector: Pool::load(&dir_for(dir).join(DETECTOR), run)?,
+            recogniser: Pool::load(&dir_for(dir).join(variant.recogniser), run)?,
         })
     }
 
@@ -223,7 +215,7 @@ impl FaceModels {
             }
         }
         let tensor = Tensor::from_array(([1usize, 3, SIDE, SIDE], input)).map_err(model_err)?;
-        let mut session = self.detector.lock();
+        let mut session = self.detector.get();
         let name = session.inputs()[0].name().to_owned();
         let outputs = session
             .run(ort::inputs![name => tensor])
@@ -284,7 +276,7 @@ impl FaceModels {
             }
         }
         let tensor = Tensor::from_array(([1usize, 3, 112, 112], input)).map_err(model_err)?;
-        let mut session = self.recogniser.lock();
+        let mut session = self.recogniser.get();
         let name = session.inputs()[0].name().to_owned();
         let outputs = session
             .run(ort::inputs![name => tensor])

@@ -282,7 +282,26 @@ export function mockApi(): Api {
     cacheVersion: 0,
   };
   const hardware = { processors: 16, memoryGb: 31.8, gpu: 'NVIDIA GeForce RTX 4070 Laptop GPU', gpuMemoryGb: 8 };
-  const models = (): Models => ({ hardware, recommended: 'best', level: settings.models === 'auto' ? 'best' : settings.models });
+  // As the app splits the work on 16 threads, 32 GB and an 8 GB card.
+  const split = (): Models['split'] => {
+    const card = settings.smartGpu;
+    const on = { smartSearch: settings.smartSearch, faces: settings.faces, pets: settings.pets, text: settings.readText };
+    const onCard = (a: string) => card && a !== 'text';
+    return {
+      tier: 'high',
+      card: 'strong',
+      together: true,
+      analyses: (['smartSearch', 'faces', 'pets', 'text'] as const).map((analysis) => ({
+        analysis,
+        on: on[analysis],
+        onCard: onCard(analysis),
+        cardFailed: false,
+        threads: onCard(analysis) ? 2 : card ? 4 : analysis === 'faces' ? 5 : 3,
+        copies: analysis === 'text' && card ? 3 : 1,
+      })),
+    };
+  };
+  const models = (): Models => ({ hardware, recommended: 'best', level: settings.models === 'auto' ? 'best' : settings.models, split: split() });
   // A few photos already in the trash.
   let trashed: Photo[] = photos.length > 80 ? photos.filter((_, i) => i % 97 === 50).slice(0, 7) : [];
   photos = photos.filter((p) => !trashed.includes(p));
@@ -856,7 +875,11 @@ export function mockApi(): Api {
       settings = { ...settings, models: choice };
       return models();
     },
+    async getModels() {
+      return models();
+    },
     async setSmartGpu(enabled) {
+      settings = { ...settings, smartGpu: enabled };
       smart = { ...smart, useGpu: enabled, runningOn: smart.runningOn ? (enabled ? 'GPU' : 'CPU') : null, downloadMb: enabled ? 300 : 210 };
       return smart;
     },

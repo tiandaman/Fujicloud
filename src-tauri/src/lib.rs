@@ -1,6 +1,7 @@
 mod backup;
 mod cpu;
 mod faces;
+mod lanes;
 mod logfile;
 mod movies;
 mod pets;
@@ -114,6 +115,8 @@ struct Models {
     level: Level,
     /// What Automatic would choose here.
     recommended: Level,
+    /// Where each analysis runs on this PC.
+    split: cpu::Split,
 }
 
 fn models(state: &AppState) -> Models {
@@ -121,6 +124,7 @@ fn models(state: &AppState) -> Models {
         hardware: state.hardware.clone(),
         level: state.level(),
         recommended: state.hardware.level(Choice::Auto),
+        split: cpu::split(state),
     }
 }
 
@@ -544,7 +548,8 @@ async fn find_junk(app: AppHandle, state: Shared<'_>) -> CmdResult<Vec<Junk>> {
         let todo = state.lib.junk_todo().map_err(err)?;
         let total = todo.len();
         let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(cpu::threads(cpu::Analysis::Faces).max(1))
+            // Asked for and waited on: half the processors.
+            .num_threads((state.hardware.processors / 2).max(1))
             .build()
             .map_err(err)?;
         let mut done = 0;
@@ -1517,6 +1522,12 @@ fn use_models(state: &AppState) {
     );
 }
 
+/// The PC's hardware, and where each analysis runs on it now.
+#[tauri::command]
+fn get_models(state: Shared) -> Models {
+    models(&state)
+}
+
 /// Switches photo analysis between the graphics card and the CPU.
 #[tauri::command]
 fn set_smart_gpu(app: AppHandle, state: Shared, enabled: bool) -> CmdResult<smart::Status> {
@@ -1526,6 +1537,11 @@ fn set_smart_gpu(app: AppHandle, state: Shared, enabled: bool) -> CmdResult<smar
         settings.save(&state.settings_path).map_err(err)?;
     }
     state.smart.reset_device();
+    // Every analysis picks its place afresh: on the card now, or off it.
+    cpu::retry_card();
+    state.faces.unload();
+    state.pets.unload();
+    state.texts.unload();
     smart::spawn(app, state.inner().clone());
     Ok(state.smart.status(&state))
 }
@@ -2365,6 +2381,7 @@ pub fn run() {
             smart_status,
             set_smart_search,
             set_smart_gpu,
+            get_models,
             faces_status,
             set_faces,
             list_people,

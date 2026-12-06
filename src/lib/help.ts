@@ -64,7 +64,7 @@ export const help = {
     example: 'Search “dog on the beach at sunset” or “birthday cake”.',
   },
   gpu: {
-    text: 'Uses the graphics card for looking at photos, which is many times faster. Turn it off if the graphics card is needed for something else (a game, video editing).',
+    text: 'Uses the graphics card for looking at photos, which is many times faster. How much goes there depends on the card: one with 4 GB or more of its own memory takes smart search, faces and pets; a smaller one takes smart search and pets; graphics built into the processor take smart search. Reading text always stays on the processor. If the card can\'t start a model, that analysis carries on on the processor. Turn it off if the card is needed for something else (a game, video editing).',
     example: '10,000 photos: about 5 minutes on an RTX graphics card, closer to an hour without.',
   },
   faces: {
@@ -99,3 +99,22 @@ export const viewHelp: Record<string, string> = {
   cleanup: 'Photos that are probably useless: black, blank, blown-out or blurred. Look through them, then delete or keep. E.g. a shot taken by accident inside a pocket.',
   trash: 'Photos deleted from a library on a network drive, kept so they can be brought back. Photos deleted from this PC\'s own disk go to the Recycle Bin instead.',
 };
+
+export const splitHelp = {
+  smartSearch: {
+    text: 'Where smart search looks at photos: the graphics card when there is one, else a share of the processors.',
+    example: 'On a laptop without a graphics card: 1 processor while faces, pets and text run too, all 3 spare ones when it runs alone.',
+  },
+  faces: {
+    text: 'Where faces are looked for. Faces get twice the processors of the others: two models, and photos of people give them the most to do. On a PC with many processors, several photos are looked at at once.',
+    example: 'On a 32-thread desktop: 2 photos at once, 5 processors each.',
+  },
+  pets: {
+    text: 'Where pets are looked for: the graphics card if it has room, else a share of the processors.',
+    example: 'On a PC with a 2 GB graphics card, pets go to the card and faces stay on the processor.',
+  },
+  text: {
+    text: 'Where the writing in photos is read. Always on the processor: its small models handle the graphics card poorly. With processors to spare, several photos are read at once.',
+    example: 'On a gaming laptop the card takes the rest, so reading text gets the processors: 3 photos at once.',
+  },
+} satisfies Record<string, HelpText>;

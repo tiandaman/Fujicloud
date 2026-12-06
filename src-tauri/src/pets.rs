@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::AppState;
-use crate::faces::{Picture, picture};
+use crate::faces::{Looked, Picture, picture};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -79,12 +79,12 @@ impl Pets {
         if let Some(m) = slot.as_ref() {
             return Ok(m.clone());
         }
-        let threads = crate::cpu::threads(crate::cpu::Analysis::Pets);
         let dir = &state.models_dir;
-        let models = Arc::new((
-            Detector::load(dir, threads).map_err(|e| e.to_string())?,
-            Identifier::load(dir, threads).map_err(|e| e.to_string())?,
-        ));
+        let models = Arc::new(crate::cpu::load(
+            state,
+            crate::cpu::Analysis::Pets,
+            |run| Ok((Detector::load(dir, run)?, Identifier::load(dir, run)?)),
+        )?);
         *slot = Some(models.clone());
         Ok(models)
     }
@@ -167,6 +167,7 @@ pub fn spawn(app: AppHandle, state: Arc<AppState>) {
 
 fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
     let pets = &state.pets;
+    let _turn = crate::cpu::turn(state);
     if !animals::is_downloaded(&state.models_dir) {
         pets.update(app, state, |s| {
             s.phase = Phase::Downloading;
@@ -186,10 +187,6 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
             )
         })?;
     }
-    // Loaded only once there's a photo to look at: runs after every scan
-    // mostly find nothing new.
-    let mut models = None;
-
     let failed = pets.failed.lock().clone();
     let todo: Vec<i64> = state
         .lib
@@ -205,18 +202,15 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
     });
 
     let mut regroup = crate::faces::Regroup::new(Subject::Pet);
-    for (n, &id) in todo.iter().enumerate() {
-        if !state.settings.read().pets {
-            return Ok(());
-        }
-        match picture(state, id) {
+    // Models are loaded only once there's a photo to look at: runs after
+    // every scan mostly find nothing new.
+    let lanes = crate::cpu::run_for(state, crate::cpu::Analysis::Pets).copies;
+    let look = |_, picture| {
+        Ok(match picture {
             Picture::Ready(image) => {
-                let models = match &models {
-                    Some(m) => m,
-                    None => models.insert(pets.models(state)?),
-                };
+                let models = pets.models(state)?;
                 let (detector, identifier) = (&models.0, &models.1);
-                let found = fuji_core::guard(|| {
+                Looked::Read(fuji_core::guard(|| {
                     let animals = detector.animals(&image)?;
                     let vectors = animals
                         .iter()
@@ -231,25 +225,32 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
                             embedding,
                         })
                         .collect::<Vec<_>>())
-                });
-                match found {
-                    Ok(found) => {
-                        state
-                            .lib
-                            .store_pets(id, MODEL_ID, &found)
-                            .map_err(|e| e.to_string())?;
-                        // So other PCs needn't look again.
-                        crate::sidecars::save(&[id]);
-                    }
-                    Err(e) => {
-                        log::warn!("pets: couldn't read {}: {e}", crate::name_of(state, id));
-                        pets.failed.lock().insert(id);
-                    }
-                }
+                }))
+            }
+            Picture::Offline => Looked::Offline,
+            Picture::Failed => Looked::Failed,
+        })
+    };
+    let keep = |n: usize, id: i64, looked: Looked<Vec<NewFace>>| {
+        if !state.settings.read().pets {
+            return Ok(false);
+        }
+        match looked {
+            Looked::Read(Ok(found)) => {
+                state
+                    .lib
+                    .store_pets(id, MODEL_ID, &found)
+                    .map_err(|e| e.to_string())?;
+                // So other PCs needn't look again.
+                crate::sidecars::save(&[id]);
+            }
+            Looked::Read(Err(e)) => {
+                log::warn!("pets: couldn't read {}: {e}", crate::name_of(state, id));
+                pets.failed.lock().insert(id);
             }
             // Looked at once its source is back.
-            Picture::Offline => {}
-            Picture::Failed => {
+            Looked::Offline => {}
+            Looked::Failed => {
                 pets.failed.lock().insert(id);
             }
         }
@@ -258,6 +259,11 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
         if n % 10 == 9 || n + 1 == todo.len() {
             pets.update(app, state, |s| s.done = n as u64 + 1);
         }
+        Ok(true)
+    };
+    crate::lanes::work(&todo, lanes, |id| picture(state, id), look, keep)?;
+    if !state.settings.read().pets {
+        return Ok(());
     }
     regroup.run(app, state, true)?;
     pets.update(app, state, |s| {

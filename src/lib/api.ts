@@ -133,6 +133,7 @@ export interface Api {
   setSmartGpu(enabled: boolean): Promise<SmartStatus>;
   /** Chooses how big a model each analysis uses; a change analyses photos again. */
   setModels(choice: ModelChoice): Promise<Models>;
+  getModels(): Promise<Models>;
   searchSmart(query: string): Promise<Hit[]>;
   similarPhotos(id: number): Promise<Hit[]>;
   pickFolder(title: string): Promise<string | null>;
@@ -265,6 +266,7 @@ function tauriApi(): Api {
     setSmartSearch: (enabled) => invoke('set_smart_search', { enabled }),
     setSmartGpu: (enabled) => invoke('set_smart_gpu', { enabled }),
     setModels: (choice) => invoke('set_models', { choice }),
+    getModels: () => invoke('get_models'),
     searchSmart: (query) => invoke('search_smart', { query }),
     similarPhotos: (id) => invoke('similar_photos', { id }),
     async pickFolder(title) {

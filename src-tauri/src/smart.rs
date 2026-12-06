@@ -136,6 +136,11 @@ impl Smart {
         self.failed.lock().clear();
     }
 
+    /// Whether DirectML failed to start smart search's model this session.
+    pub fn card_failed(&self) -> bool {
+        self.gpu_error.lock().is_some()
+    }
+
     /// Forgets the loaded model so the next use picks the device afresh.
     pub fn reset_device(&self) {
         *self.engine.lock() = None;
@@ -162,7 +167,7 @@ impl Smart {
             return Ok(engine.clone());
         }
         let dir = &state.models_dir;
-        let threads = crate::cpu::threads(crate::cpu::Analysis::SmartSearch);
+        let threads = crate::cpu::cpu_run(state, crate::cpu::Analysis::SmartSearch).threads;
         let mut engine = None;
         if self.preferred(state).is_gpu() && model(state).is_downloaded(dir, Device::Gpu(None)) {
             match Engine::load(dir, model(state), Device::Gpu(None), threads) {
@@ -344,6 +349,7 @@ fn download(app: &AppHandle, state: &AppState, device: Device) -> Result<(), Str
 
 fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
     let smart = &state.smart;
+    let _turn = crate::cpu::turn(state);
     download(app, state, smart.preferred(state))?;
     smart.update(app, state, |s| s.phase = Phase::Loading);
     let engine = match smart.engine(state) {

@@ -93,10 +93,11 @@ impl Faces {
         {
             return Ok(m.clone());
         }
-        let threads = crate::cpu::threads(crate::cpu::Analysis::Faces);
-        let models = Arc::new(
-            FaceModels::load(&state.models_dir, variant, threads).map_err(|e| e.to_string())?,
-        );
+        let models = Arc::new(crate::cpu::load(
+            state,
+            crate::cpu::Analysis::Faces,
+            |run| FaceModels::load(&state.models_dir, variant, run),
+        )?);
         *slot = Some((variant.id, models.clone()));
         Ok(models)
     }
@@ -184,6 +185,7 @@ pub fn spawn(app: AppHandle, state: Arc<AppState>) {
 
 fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
     let faces = &state.faces;
+    let _turn = crate::cpu::turn(state);
     // The models this run looks with, whatever size is chosen meanwhile (it
     // stops then, and the next run takes the new ones).
     let variant = variant(state);
@@ -206,10 +208,6 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
             )
         })?;
     }
-    // Loaded only once there's a photo to look at: runs after every scan
-    // mostly find nothing new.
-    let mut models = None;
-
     let failed = faces.failed.lock().clone();
     let todo: Vec<i64> = state
         .lib
@@ -225,43 +223,48 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
     });
 
     let mut regroup = Regroup::new(Subject::Person);
-    for (n, &id) in todo.iter().enumerate() {
-        if !state.settings.read().faces || self::variant(state).id != variant.id {
-            return Ok(());
-        }
-        match picture(state, id) {
+    // Models are loaded only once there's a photo to look at: runs after
+    // every scan mostly find nothing new.
+    let lanes = crate::cpu::run_for(state, crate::cpu::Analysis::Faces).copies;
+    let look = |_, picture| {
+        Ok(match picture {
             Picture::Ready(image) => {
-                let models = match &models {
-                    Some(m) => m,
-                    None => models.insert(faces.models(state, variant)?),
-                };
-                let found = fuji_core::guard(|| models.faces(&image));
-                match found {
-                    Ok(found) => {
-                        let found: Vec<NewFace> = found
-                            .into_iter()
-                            .map(|f| NewFace {
-                                bbox: f.bbox,
-                                score: f.score,
-                                embedding: f.embedding,
-                            })
-                            .collect();
-                        state
-                            .lib
-                            .store_faces(id, variant.id, &found)
-                            .map_err(|e| e.to_string())?;
-                        // So other PCs needn't look again.
-                        crate::sidecars::save(&[id]);
-                    }
-                    Err(e) => {
-                        log::warn!("faces: couldn't read {}: {e}", crate::name_of(state, id));
-                        faces.failed.lock().insert(id);
-                    }
-                }
+                let models = faces.models(state, variant)?;
+                Looked::Read(fuji_core::guard(|| models.faces(&image)).map(|found| {
+                    found
+                        .into_iter()
+                        .map(|f| NewFace {
+                            bbox: f.bbox,
+                            score: f.score,
+                            embedding: f.embedding,
+                        })
+                        .collect::<Vec<_>>()
+                }))
+            }
+            Picture::Offline => Looked::Offline,
+            Picture::Failed => Looked::Failed,
+        })
+    };
+    let keep = |n: usize, id: i64, looked: Looked<Vec<NewFace>>| {
+        if !state.settings.read().faces || self::variant(state).id != variant.id {
+            return Ok(false);
+        }
+        match looked {
+            Looked::Read(Ok(found)) => {
+                state
+                    .lib
+                    .store_faces(id, variant.id, &found)
+                    .map_err(|e| e.to_string())?;
+                // So other PCs needn't look again.
+                crate::sidecars::save(&[id]);
+            }
+            Looked::Read(Err(e)) => {
+                log::warn!("faces: couldn't read {}: {e}", crate::name_of(state, id));
+                faces.failed.lock().insert(id);
             }
             // Looked at once its source is back.
-            Picture::Offline => {}
-            Picture::Failed => {
+            Looked::Offline => {}
+            Looked::Failed => {
                 faces.failed.lock().insert(id);
             }
         }
@@ -270,6 +273,11 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
         if n % 10 == 9 || n + 1 == todo.len() {
             faces.update(app, state, |s| s.done = n as u64 + 1);
         }
+        Ok(true)
+    };
+    crate::lanes::work(&todo, lanes, |id| picture(state, id), look, keep)?;
+    if !state.settings.read().faces || self::variant(state).id != variant.id {
+        return Ok(());
     }
     regroup.run(app, state, true)?;
     faces.update(app, state, |s| {
@@ -325,6 +333,13 @@ impl Regroup {
 
 pub(crate) enum Picture {
     Ready(Rgb),
+    Offline,
+    Failed,
+}
+
+/// What an analysis made of a photo.
+pub(crate) enum Looked<T> {
+    Read(Result<T, fuji_core::Error>),
     Offline,
     Failed,
 }

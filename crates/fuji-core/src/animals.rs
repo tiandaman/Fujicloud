@@ -15,14 +15,12 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use fast_image_resize::{self as fr, images::Image};
-use ort::session::Session;
 use ort::value::Tensor;
-use parking_lot::Mutex;
 use serde::Serialize;
 
 use crate::Error;
 use crate::decode::Rgb;
-use crate::embed::{cpu_builder, download_files, environment, model_err};
+use crate::embed::{Pool, Run, download_files, model_err};
 
 /// YOLOX-S at full precision. Its 8-bit twin, used before, is a quarter
 /// the size but took four times as long on the CPU (940 ms a photo rather
@@ -105,18 +103,13 @@ pub fn download(dir: &Path, progress: &dyn Fn(u64, u64)) -> Result<(), Error> {
 }
 
 pub struct Detector {
-    session: Mutex<Session>,
+    session: Pool,
 }
 
 impl Detector {
-    pub fn load(dir: &Path, threads: usize) -> Result<Self, Error> {
-        let env = environment()?;
-        let file = path(dir);
-        let fail = |e: &dyn std::fmt::Display| Error::Model(format!("{}: {e}", file.display()));
-        let builder = Session::builder(&env).map_err(|e| fail(&e))?;
-        let mut builder = cpu_builder(builder, threads).map_err(|e| fail(&e))?;
+    pub fn load(dir: &Path, run: impl Into<Run>) -> Result<Self, Error> {
         Ok(Self {
-            session: Mutex::new(builder.commit_from_file(&file).map_err(|e| fail(&e))?),
+            session: Pool::load(&path(dir), run.into())?,
         })
     }
 
@@ -154,7 +147,7 @@ impl Detector {
             input[2 * plane + at] = px[0] as f32;
         }
         let tensor = Tensor::from_array(([1usize, 3, SIDE, SIDE], input)).map_err(model_err)?;
-        let mut session = self.session.lock();
+        let mut session = self.session.get();
         let outputs = session
             .run(ort::inputs!["images" => tensor])
             .map_err(model_err)?;
@@ -296,22 +289,18 @@ fn identifier_dir(dir: &Path) -> PathBuf {
 }
 
 pub struct Identifier {
-    session: Mutex<Session>,
+    session: Pool,
 }
 
 impl Identifier {
-    pub fn load(dir: &Path, threads: usize) -> Result<Self, Error> {
-        Self::load_file(&identifier_dir(dir).join(IDENTIFIER_FILES[0]), threads)
+    pub fn load(dir: &Path, run: impl Into<Run>) -> Result<Self, Error> {
+        Self::load_file(&identifier_dir(dir).join(IDENTIFIER_FILES[0]), run)
     }
 
     /// A DINO export of any size (the tests compare them).
-    pub fn load_file(file: &Path, threads: usize) -> Result<Self, Error> {
-        let env = environment()?;
-        let fail = |e: &dyn std::fmt::Display| Error::Model(format!("{}: {e}", file.display()));
-        let builder = Session::builder(&env).map_err(|e| fail(&e))?;
-        let mut builder = cpu_builder(builder, threads).map_err(|e| fail(&e))?;
+    pub fn load_file(file: &Path, run: impl Into<Run>) -> Result<Self, Error> {
         Ok(Self {
-            session: Mutex::new(builder.commit_from_file(file).map_err(|e| fail(&e))?),
+            session: Pool::load(file, run.into())?,
         })
     }
 
@@ -363,7 +352,7 @@ impl Identifier {
         }
         let tensor = Tensor::from_array(([1usize, 3, SIZE as usize, SIZE as usize], input))
             .map_err(model_err)?;
-        let mut session = self.session.lock();
+        let mut session = self.session.get();
         let name = session.inputs()[0].name().to_owned();
         let outputs = session
             .run(ort::inputs![name => tensor])

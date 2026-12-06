@@ -742,6 +742,95 @@ pub(crate) fn cpu_builder(
         .map_err(|e| e.to_string())
 }
 
+/// Where and how a background analysis runs its models: on the CPU or the
+/// graphics card, on how many threads, and how many copies of each model
+/// (so a PC with many processors works on several photos at once: one model
+/// gains little past 4–8 threads).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Run {
+    pub device: Device,
+    /// Threads for each copy on the CPU; on the graphics card, for the few
+    /// steps it leaves to the CPU.
+    pub threads: usize,
+    /// Copies of each model (always one on the graphics card).
+    pub copies: usize,
+}
+
+impl Run {
+    pub fn cpu(threads: usize) -> Self {
+        Run {
+            device: Device::Cpu,
+            threads,
+            copies: 1,
+        }
+    }
+
+    fn copies(self) -> usize {
+        match self.device {
+            Device::Cpu => self.copies.max(1),
+            Device::Gpu(_) => 1,
+        }
+    }
+}
+
+impl From<usize> for Run {
+    fn from(threads: usize) -> Self {
+        Run::cpu(threads)
+    }
+}
+
+/// A session builder for `run`. On the graphics card the CPU still runs the
+/// odd step DirectML can't; a thread or two, not kept spinning, is plenty.
+pub(crate) fn builder_for(builder: SessionBuilder, run: Run) -> Result<SessionBuilder, String> {
+    match run.device {
+        Device::Cpu => cpu_builder(builder, run.threads),
+        Device::Gpu(id) => {
+            let builder = builder
+                .with_intra_threads(run.threads.clamp(1, 2))
+                .map_err(|e| e.to_string())?
+                .with_intra_op_spinning(false)
+                .map_err(|e| e.to_string())?;
+            gpu_builder(builder, id)
+        }
+    }
+}
+
+/// Copies of one model, each working on one photo at a time.
+pub(crate) struct Pool {
+    copies: Vec<Mutex<Session>>,
+    next: std::sync::atomic::AtomicUsize,
+}
+
+impl Pool {
+    pub(crate) fn load(path: &Path, run: Run) -> Result<Self, Error> {
+        let env = environment()?;
+        let fail = |e: &dyn std::fmt::Display| Error::Model(format!("{}: {e}", path.display()));
+        let copies = (0..run.copies())
+            .map(|_| {
+                let builder = Session::builder(&env).map_err(|e| fail(&e))?;
+                let mut builder = builder_for(builder, run).map_err(|e| fail(&e))?;
+                builder
+                    .commit_from_file(path)
+                    .map(Mutex::new)
+                    .map_err(|e| fail(&e))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok(Self {
+            copies,
+            next: Default::default(),
+        })
+    }
+
+    /// A free copy, or the next one in turn when all are busy.
+    pub(crate) fn get(&self) -> parking_lot::MutexGuard<'_, Session> {
+        if let Some(free) = self.copies.iter().find_map(|s| s.try_lock()) {
+            return free;
+        }
+        let i = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % self.copies.len();
+        self.copies[i].lock()
+    }
+}
+
 /// Session options for DirectML: it needs sequential execution and no memory
 /// pattern, and must fail loudly rather than quietly fall back to the CPU.
 #[cfg(windows)]

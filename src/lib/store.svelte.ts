@@ -1381,6 +1381,15 @@ class Store {
     }
   }
 
+  /** Where each analysis runs changes with what's switched on. */
+  async refreshModels() {
+    try {
+      this.models = await api.getModels();
+    } catch {
+      // Shown again next time.
+    }
+  }
+
   async #searchSmart(query: string) {
     this.smartBusy = true;
     try {

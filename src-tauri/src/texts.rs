@@ -13,7 +13,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::AppState;
-use crate::faces::Picture;
+use crate::faces::{Looked, Picture};
 use fuji_core::thumbs::{self, Size};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
@@ -80,8 +80,11 @@ impl Texts {
         if let Some(r) = slot.as_ref() {
             return Ok(r.clone());
         }
-        let threads = crate::cpu::threads(crate::cpu::Analysis::Text);
-        let reader = Arc::new(Reader::load(&state.models_dir, threads).map_err(|e| e.to_string())?);
+        let reader = Arc::new(crate::cpu::load(
+            state,
+            crate::cpu::Analysis::Text,
+            |run| Reader::load(&state.models_dir, run),
+        )?);
         *slot = Some(reader.clone());
         Ok(reader)
     }
@@ -164,6 +167,7 @@ pub fn spawn(app: AppHandle, state: Arc<AppState>) {
 
 fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
     let texts = &state.texts;
+    let _turn = crate::cpu::turn(state);
     if !text::is_downloaded(&state.models_dir) {
         texts.update(app, state, |s| {
             s.phase = Phase::Downloading;
@@ -183,10 +187,6 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
             )
         })?;
     }
-    // Loaded only once there's a photo to read: runs after every scan mostly
-    // find nothing new.
-    let mut reader = None;
-
     let failed = texts.failed.lock().clone();
     let mut todo: Vec<i64> = state
         .lib
@@ -218,49 +218,59 @@ fn run(app: &AppHandle, state: &AppState) -> Result<(), String> {
         (s.done, s.total, s.error) = (0, total, None);
     });
 
-    for (n, &id) in todo.iter().enumerate() {
-        if !state.settings.read().read_text {
-            return Ok(());
-        }
-        match picture(state, id) {
+    // The reader is loaded only once there's a photo to read: runs after
+    // every scan mostly find nothing new.
+    let lanes = crate::cpu::run_for(state, crate::cpu::Analysis::Text).copies;
+    let look = |id, picture| {
+        Ok(match picture {
             Picture::Ready(image) => {
-                let reader = match &reader {
-                    Some(r) => r,
-                    None => reader.insert(texts.reader(state)?),
-                };
+                let reader = texts.reader(state)?;
                 // Read from its bigger copy, there's no better to wait for,
                 // however small the photo itself is.
                 let edge = match has_preview(state, id) {
                     true => image.width.max(image.height).max(fuji_core::written::SHARP),
                     false => image.width.max(image.height),
                 };
-                match fuji_core::guard(|| reader.read(&image)) {
-                    Ok(lines) => {
-                        state
-                            .lib
-                            .store_text(id, MODEL_ID, &lines, edge)
-                            .map_err(|e| e.to_string())?;
-                        // So other PCs needn't read it again. (Most photos
-                        // have nothing written in them: no need to say so.)
-                        if !lines.is_empty() {
-                            crate::sidecars::save(&[id]);
-                        }
-                    }
-                    Err(e) => {
-                        log::warn!("text: couldn't read {}: {e}", crate::name_of(state, id));
-                        texts.failed.lock().insert(id);
-                    }
+                Looked::Read(fuji_core::guard(|| reader.read(&image)).map(|lines| (lines, edge)))
+            }
+            Picture::Offline => Looked::Offline,
+            Picture::Failed => Looked::Failed,
+        })
+    };
+    let keep = |n: usize, id: i64, looked: Looked<(Vec<String>, u32)>| {
+        if !state.settings.read().read_text {
+            return Ok(false);
+        }
+        match looked {
+            Looked::Read(Ok((lines, edge))) => {
+                state
+                    .lib
+                    .store_text(id, MODEL_ID, &lines, edge)
+                    .map_err(|e| e.to_string())?;
+                // So other PCs needn't read it again. (Most photos have
+                // nothing written in them: no need to say so.)
+                if !lines.is_empty() {
+                    crate::sidecars::save(&[id]);
                 }
             }
+            Looked::Read(Err(e)) => {
+                log::warn!("text: couldn't read {}: {e}", crate::name_of(state, id));
+                texts.failed.lock().insert(id);
+            }
             // Read once its source is back.
-            Picture::Offline => {}
-            Picture::Failed => {
+            Looked::Offline => {}
+            Looked::Failed => {
                 texts.failed.lock().insert(id);
             }
         }
         if n % 10 == 9 || n + 1 == todo.len() {
             texts.update(app, state, |s| s.done = n as u64 + 1);
         }
+        Ok(true)
+    };
+    crate::lanes::work(&todo, lanes, |id| picture(state, id), look, keep)?;
+    if !state.settings.read().read_text {
+        return Ok(());
     }
     texts.update(app, state, |s| {
         s.phase = Phase::Ready;

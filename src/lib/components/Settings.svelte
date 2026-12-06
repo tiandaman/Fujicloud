@@ -2,10 +2,10 @@
   import { api } from '../api';
   import { formatAgo, formatBytes, formatCount, inside, plural, sameDrive } from '../format';
   import { store } from '../store.svelte';
-  import type { CacheInfo, ModelChoice, Settings, Subject } from '../types';
+  import type { CacheInfo, ModelChoice, Settings, Split, Subject } from '../types';
   import Icon from './Icon.svelte';
   import Help from './Help.svelte';
-  import { help } from '../help';
+  import { help, splitHelp } from '../help';
 
   let draft = $state<Settings>(structuredClone($state.snapshot(store.settings!)));
   let cache = $state<CacheInfo | null>(null);
@@ -70,6 +70,38 @@
   function close() {
     store.settingsOpen = false;
   }
+
+  const analysisNames = { smartSearch: 'Smart search', faces: 'Faces', pets: 'Pets', text: 'Reading text' } as const;
+
+  function tierText(split: Split): string {
+    const pc = {
+      low: 'A low-end PC: one processor is kept free for the window, and the analyses share the rest.',
+      medium: 'A mid-range PC: one processor is kept free for the window, and the analyses share the rest.',
+      high: 'A high-end PC: a few processors are kept free for the window, and an analysis with more than it can use looks at several photos at once.',
+    }[split.tier];
+    const turns = split.together ? '' : ' Memory is short, so the analyses take turns rather than all running at once.';
+    const card = {
+      none: '',
+      shared: ' The graphics built into the processor take the heaviest work.',
+      modest: ' The graphics card takes the heaviest work it has room for.',
+      strong: ' The graphics card takes the heavy work.',
+    }[split.card];
+    return pc + turns + (store.settings?.smartGpu ? card : '');
+  }
+
+  function where(a: Split['analyses'][number]): string {
+    if (a.onCard) return 'Graphics card';
+    const threads = plural(a.threads, 'processor');
+    const how = a.copies > 1 ? `${a.copies} photos at once, ${threads} each` : threads;
+    return a.cardFailed ? `${how} (the graphics card couldn't start it)` : how;
+  }
+
+  // What's switched on changes how the work is shared.
+  $effect(() => {
+    const s = store.settings;
+    void [s?.smartSearch, s?.faces, s?.pets, s?.readText, s?.smartGpu];
+    void store.refreshModels();
+  });
 </script>
 
 {#snippet again(kind: Subject)}
@@ -338,6 +370,27 @@
       {/if}
     </section>
 
+    {#if store.models?.split}
+      {@const split = store.models.split}
+      {@const running = split.analyses.filter((a) => a.on)}
+      <section>
+        <h3><Icon name="cpu" size={16} /> How the work is shared</h3>
+        <p class="hint">{tierText(split)}</p>
+        {#if running.length}
+          <ul class="placed">
+            {#each running as a (a.analysis)}
+              <li>
+                <span>{analysisNames[a.analysis]} <Help {...splitHelp[a.analysis]} quiet /></span>
+                <small class:warn={a.cardFailed} class:faint={!a.cardFailed}>{where(a)}</small>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <small class="faint">No analyses are switched on.</small>
+        {/if}
+      </section>
+    {/if}
+
     <section>
       <h3><Icon name="sparkle" size={16} /> Smart search</h3>
       <p class="hint">
@@ -368,11 +421,11 @@
       {/if}
       <label class="row toggle" class:disabled={!store.smart?.gpu}>
         <div>
-          <span>Use the graphics card <Help {...help.gpu} /></span>
+          <span>Use the graphics card for analysis <Help {...help.gpu} /></span>
           <small class="faint">
             {#if store.smart?.gpu}
-              {store.smart.gpu.name}{store.smart.gpu.vramMb >= 1024 ? ` · ${Math.round(store.smart.gpu.vramMb / 1024)} GB` : ''}. Analyses photos many
-              times faster than the CPU (DirectML, works with NVIDIA, AMD and Intel).
+              {store.smart.gpu.name}{store.smart.gpu.vramMb >= 1024 ? ` · ${Math.round(store.smart.gpu.vramMb / 1024)} GB` : ''}. The heavier analyses
+              run there, as many as it has room for, many times faster than on the processor (DirectML, works with NVIDIA, AMD and Intel).
             {:else}
               No DirectX 12 graphics card found, so photos are analysed on the CPU.
             {/if}
@@ -729,6 +782,18 @@
     padding-bottom: 6px;
     margin-bottom: 18px;
     border-bottom: 1.5px dashed rgba(255, 255, 255, 0.2);
+  }
+  .placed {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .placed li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
   }
   .row.disabled {
     opacity: 0.6;

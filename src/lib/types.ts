@@ -161,6 +161,26 @@ export interface Models {
   level: ModelLevel;
   /** What Automatic would choose here. */
   recommended: ModelLevel;
+  /** Where each analysis runs on this PC. */
+  split: Split;
+}
+
+export type Analysis = 'smartSearch' | 'faces' | 'pets' | 'text';
+
+/** How this PC's analyses share its graphics card and processors. */
+export interface Split {
+  tier: 'low' | 'medium' | 'high';
+  card: 'none' | 'shared' | 'modest' | 'strong';
+  /** False when memory is short and the analyses take turns. */
+  together: boolean;
+  analyses: {
+    analysis: Analysis;
+    on: boolean;
+    onCard: boolean;
+    cardFailed: boolean;
+    threads: number;
+    copies: number;
+  }[];
 }
 
 export interface Bootstrap {
