@@ -683,6 +683,15 @@ fn discard_photos(
         places: Vec::new(),
         failed: Vec::new(),
     };
+    // A scan meanwhile finds these files gone: it's this PC's doing.
+    struct Deleting<'a>(&'a Library, Vec<i64>);
+    impl Drop for Deleting<'_> {
+        fn drop(&mut self) {
+            self.0.deleting(&self.1, false);
+        }
+    }
+    state.lib.deleting(&ids, true);
+    let _deleting = Deleting(&state.lib, ids.clone());
     let total = ids.len();
     progress(0, total);
     let mut done = 0;
@@ -738,6 +747,13 @@ fn discard_photos(
             }
         };
 
+    // Each library folder's own trash, shared by every delete into it.
+    let mut folders: std::collections::HashMap<PathBuf, discard::TrashFolder> = Default::default();
+    for d in &doomed {
+        folders
+            .entry(d.root.clone())
+            .or_insert_with(|| discard::TrashFolder::new(&d.root));
+    }
     let (local, network): (Vec<Doomed>, Vec<Doomed>) =
         doomed.into_iter().partition(|d| recycles(&d.root));
     for batch in local.chunks(RECYCLE_BATCH) {
@@ -754,7 +770,7 @@ fn discard_photos(
         }
         // One of them was turned down: each on its own, to find which.
         for d in batch {
-            let result = discard_one(d);
+            let result = discard_one(d, &folders[&d.root]);
             gone(&mut deleted, d, result, false);
         }
     }
@@ -762,7 +778,7 @@ fn discard_photos(
     let base = done.get();
     let moved = std::sync::atomic::AtomicUsize::new(0);
     let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(8)
+        .num_threads(16)
         .build()
         .map_err(err)?;
     let results: Vec<Result<String, String>> = pool.install(|| {
@@ -770,7 +786,7 @@ fn discard_photos(
         network
             .par_iter()
             .map(|d| {
-                let result = discard_one(d);
+                let result = discard_one(d, &folders[&d.root]);
                 let n = moved.fetch_add(1, Ordering::Relaxed) + 1;
                 progress(base + n, total);
                 result
@@ -780,6 +796,7 @@ fn discard_photos(
     for (d, result) in network.iter().zip(results) {
         gone(&mut deleted, d, result, true);
     }
+    drop(folders); // notes the deletions in each trash
     state.lib.remove_photos(&deleted.ids).map_err(err)?;
     log::info!(
         "deleted {} photos to {:?}; {} failed",
@@ -793,7 +810,9 @@ fn discard_photos(
 /// Moves one photo's files to the Recycle Bin, or for a network drive (or
 /// a file the Recycle Bin won't take), to the library folder's own trash.
 /// Where they went.
-fn discard_one(d: &Doomed) -> Result<String, String> {
+fn discard_one(d: &Doomed, folder: &discard::TrashFolder) -> Result<String, String> {
+    // (Every look at a network drive is a slow round trip: each file is
+    // looked for once.)
     let files: Vec<&Path> = d
         .files
         .iter()
@@ -803,13 +822,12 @@ fn discard_one(d: &Doomed) -> Result<String, String> {
     let to_folder = || {
         files
             .iter()
-            .filter(|f| f.exists())
-            .try_for_each(|f| match discard::to_trash_folder(&d.root, f) {
+            .try_for_each(|f| match folder.take(f) {
                 // Gone meanwhile (another PC, or Explorer): nothing to do.
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 other => other.map(drop),
             })
-            .map(|()| discard::trash_dir(&d.root).display().to_string())
+            .map(|()| folder.dir().display().to_string())
             .map_err(err)
     };
     if files.is_empty() {

@@ -125,8 +125,7 @@ pub fn scan_source(
         .collect();
     if lib.reviewing() {
         // Deleted on another PC, most likely: asked about, not forgotten.
-        lib.hold_removed(source.id, &gone)?;
-        summary.held += gone.len();
+        summary.held += lib.hold_removed(source.id, &gone)?;
     } else {
         summary.removed = gone.len();
         lib.remove_photos(&gone)?;
@@ -753,6 +752,7 @@ mod tests {
         let dir = shared_folder();
         let (a, b) = (laptop(dir.path()), laptop(dir.path()));
         b.set_review(true);
+        b.set_device("Laptop B"); // the trash says A deleted it
         let b_img = photo(&b, "IMG_0002.JPG").id;
         b.set_rating(&[b_img], 2).unwrap();
         save_sidecars(&b, &[b_img]).unwrap();
@@ -991,6 +991,7 @@ mod tests {
         let dir = shared_folder();
         let b = laptop(dir.path());
         b.set_review(true);
+        b.set_device("Laptop"); // another PC deletes
         crate::discard::to_trash_folder(dir.path(), &dir.path().join("IMG_0002.JPG")).unwrap();
         std::fs::remove_file(dir.path().join("DSCF0001.RAF")).unwrap();
         std::fs::remove_file(dir.path().join("DSCF0001.JPG")).unwrap();
@@ -1232,6 +1233,31 @@ mod tests {
         lib.import_text(img, "m", "hello").unwrap();
         lib.import_embedding(img, "m", &[1, 2]).unwrap();
         assert_eq!(lib.held_count().unwrap(), 0);
+    }
+
+    /// Photos this PC deleted aren't asked about as if another PC had:
+    /// neither while the delete is still going nor after.
+    #[test]
+    fn own_deletions_are_not_reviewed() {
+        let dir = shared_folder();
+        let lib = laptop(dir.path());
+        lib.set_review(true);
+        let img = photo(&lib, "IMG_0002.JPG").id;
+
+        // Still being deleted when a scan comes by.
+        lib.deleting(&[img], true);
+        std::fs::remove_file(dir.path().join("IMG_0002.JPG")).unwrap();
+        assert_eq!(rescan(&lib).held, 0);
+        assert_eq!(lib.held_count().unwrap(), 0);
+        lib.deleting(&[img], false);
+        lib.remove_photos(&[img]).unwrap();
+
+        // Deleted (to the trash, under this PC's name) but not forgotten.
+        let jpg = photo(&lib, "DSCF0001.JPG").id;
+        crate::discard::to_trash_folder(dir.path(), &dir.path().join("DSCF0001.JPG")).unwrap();
+        rescan(&lib);
+        assert_eq!(lib.held_count().unwrap(), 0);
+        assert!(lib.photos().unwrap().iter().all(|p| p.id != jpg));
     }
 
     /// A crop made on one PC is in the sidecar as Lightroom's own, and the

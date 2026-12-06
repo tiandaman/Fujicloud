@@ -19,37 +19,94 @@ pub fn trash_dir(root: &Path) -> PathBuf {
 /// Moves `file` (somewhere under `root`) into the library folder's trash,
 /// and returns where it went. A name already taken there gets " (2)" etc.
 pub fn to_trash_folder(root: &Path, file: &Path) -> io::Result<PathBuf> {
-    let relative = file.strip_prefix(root).map_err(|_| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} isn't in {}", file.display(), root.display()),
-        )
-    })?;
-    let dest = free_name(&trash_dir(root).join(relative));
-    if let Some(dir) = dest.parent() {
-        std::fs::create_dir_all(dir)?;
+    TrashFolder::new(root).take(file)
+}
+
+/// One library folder's trash, for moving many files in: each step is a
+/// round trip to a network drive, so folders already made are remembered
+/// and the record of who deleted what is written in batches rather than
+/// opened again for every file.
+pub struct TrashFolder {
+    root: PathBuf,
+    made: parking_lot::Mutex<std::collections::HashSet<PathBuf>>,
+    record: parking_lot::Mutex<String>,
+}
+
+impl TrashFolder {
+    pub fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            made: Default::default(),
+            record: Default::default(),
+        }
     }
-    std::fs::rename(file, &dest)?;
-    // Who deleted it and when, for the trash and for other PCs' reviews.
-    // (Best effort: the photo is in the trash either way.)
-    let at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let line = format!(
-        "{at}\t{}\t{}\t{}\n",
-        crate::device_name().replace(['\t', '\n'], " "),
-        relative.to_string_lossy(),
-        dest.strip_prefix(trash_dir(root))
-            .unwrap_or(&dest)
-            .to_string_lossy()
-    );
-    use std::io::Write;
-    let _ = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(trash_dir(root).join(LOG))
-        .and_then(|mut f| f.write_all(line.as_bytes()));
-    Ok(dest)
+
+    pub fn dir(&self) -> PathBuf {
+        trash_dir(&self.root)
+    }
+
+    /// Moves `file` in; where it went.
+    pub fn take(&self, file: &Path) -> io::Result<PathBuf> {
+        let relative = file.strip_prefix(&self.root).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} isn't in {}", file.display(), self.root.display()),
+            )
+        })?;
+        let dest = free_name(&self.dir().join(relative));
+        if let Some(dir) = dest.parent()
+            && !self.made.lock().contains(dir)
+        {
+            std::fs::create_dir_all(dir)?;
+            self.made.lock().insert(dir.to_path_buf());
+        }
+        std::fs::rename(file, &dest)?;
+        // Who deleted it and when, for the trash and for other PCs' reviews.
+        // (Best effort: the photo is in the trash either way.)
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let line = format!(
+            "{at}\t{}\t{}\t{}\n",
+            crate::device_name().replace(['\t', '\n'], " "),
+            relative.to_string_lossy(),
+            dest.strip_prefix(self.dir())
+                .unwrap_or(&dest)
+                .to_string_lossy()
+        );
+        let full = {
+            let mut record = self.record.lock();
+            record.push_str(&line);
+            record.len() > 16 * 1024
+        };
+        if full {
+            self.write_record();
+        }
+        Ok(dest)
+    }
+
+    /// Adds what's been moved in so far to the trash's record.
+    pub fn write_record(&self) {
+        let lines = std::mem::take(&mut *self.record.lock());
+        if lines.is_empty() {
+            return;
+        }
+        use std::io::Write;
+        if let Err(e) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir().join(LOG))
+            .and_then(|mut f| f.write_all(lines.as_bytes()))
+        {
+            log::warn!("couldn't note deletions in {}: {e}", self.dir().display());
+        }
+    }
+}
+
+impl Drop for TrashFolder {
+    fn drop(&mut self) {
+        self.write_record();
+    }
 }
 
 /// The trash's record of what was deleted: a line each of time, PC, where

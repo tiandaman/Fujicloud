@@ -186,7 +186,29 @@ impl Library {
 
     /// Photos whose files are gone, held rather than forgotten. Photos held
     /// earlier in `source_id` whose files are back are let go.
-    pub fn hold_removed(&self, source_id: i64, gone: &[i64]) -> Result<(), Error> {
+    /// Marks photos as being deleted by this PC (`on`), or done with.
+    pub fn deleting(&self, ids: &[i64], on: bool) {
+        let mut deleting = self.deleting.lock();
+        for id in ids {
+            if on {
+                deleting.insert(*id);
+            } else {
+                deleting.remove(id);
+            }
+        }
+    }
+
+    /// How many are now waiting to be asked about.
+    pub fn hold_removed(&self, source_id: i64, gone: &[i64]) -> Result<usize, Error> {
+        // Being deleted here: the deletion forgets them itself.
+        let gone: Vec<i64> = {
+            let deleting = self.deleting.lock();
+            gone.iter()
+                .copied()
+                .filter(|id| !deleting.contains(id))
+                .collect()
+        };
+        let gone = &gone[..];
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         {
@@ -212,7 +234,52 @@ impl Library {
             }
         }
         tx.commit()?;
-        Ok(())
+        drop(conn);
+        let mine = self.let_go_own_deletions(source_id)?;
+        Ok(gone.len().saturating_sub(mine))
+    }
+
+    /// Photos held as deleted elsewhere that this PC deleted itself (its
+    /// name is on them in the library folder's trash): there's nothing to
+    /// ask, so they're forgotten. How many.
+    pub fn let_go_own_deletions(&self, source_id: i64) -> Result<usize, Error> {
+        let held: Vec<(i64, PathBuf)> = {
+            let conn = self.conn.lock();
+            let mut stmt = conn.prepare_cached(
+                "SELECT p.id, p.path FROM sync_review r JOIN photos p ON p.id = r.photo_id
+                 WHERE r.removed = 1 AND p.source_id = ?1",
+            )?;
+            let rows = stmt.query_map([source_id], |r| {
+                Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?)))
+            })?;
+            rows.collect::<Result<_, _>>()?
+        };
+        if held.is_empty() {
+            return Ok(0);
+        }
+        let Some(root) = self
+            .roots()?
+            .into_iter()
+            .find(|(s, _)| *s == source_id)
+            .map(|(_, r)| r)
+        else {
+            return Ok(0);
+        };
+        let me = self.device.lock().clone();
+        let log = crate::discard::deletions(&root);
+        let mine: Vec<i64> = held
+            .into_iter()
+            .filter(|(_, path)| log.get(path).is_some_and(|(by, _)| *by == me))
+            .map(|(id, _)| id)
+            .collect();
+        if !mine.is_empty() {
+            log::info!(
+                "{} photos this PC deleted were waiting for review; let go",
+                mine.len()
+            );
+            self.remove_photos(&mine)?;
+        }
+        Ok(mine.len())
     }
 
     /// Changes another PC saved in sidecars, held: `(photo, their tags,

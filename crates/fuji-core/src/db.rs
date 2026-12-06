@@ -360,6 +360,9 @@ pub struct Library {
     pub(crate) bold_pets: std::sync::atomic::AtomicBool,
     /// This PC's name, recorded with the changes it makes.
     pub(crate) device: Mutex<String>,
+    /// Photos this PC is deleting right now: a scan that finds their files
+    /// already gone mustn't take that for another PC's doing.
+    pub(crate) deleting: Mutex<std::collections::HashSet<i64>>,
 }
 
 impl Library {
@@ -398,6 +401,7 @@ impl Library {
             review: std::sync::atomic::AtomicBool::new(false),
             bold_pets: std::sync::atomic::AtomicBool::new(false),
             device: Mutex::new(crate::device_name()),
+            deleting: Mutex::new(Default::default()),
         })
     }
 
