@@ -1668,6 +1668,8 @@ class Store {
       if (items.length < 2) return [];
       const extras = items.slice(1).map((p) => p.id);
       const spare = this.#spares(items);
+      // Only the keeper and its own twin: nothing here can go on its own.
+      if (!spare.length) return [];
       const day = items[0].takenAt ? ` · ${formatDay(items[0].takenAt)}` : '';
       return [
         {

@@ -270,6 +270,16 @@ pub fn find(
         })
         .collect();
 
+    // A photo and its twin (the same shot saved as both HEIC and JPEG) go
+    // together everywhere, deleting included: not copies to choose between.
+    let twin: HashMap<i64, i64> = rows
+        .iter()
+        .filter_map(|p| Some((p.id, p.pair_id?)))
+        .collect();
+    let apart = |&&(a, b): &&(i64, i64)| twin.get(&a) != Some(&b) && twin.get(&b) != Some(&a);
+    let exact: Vec<(i64, i64)> = exact.iter().filter(apart).copied().collect();
+    let similar: Vec<(i64, i64)> = similar.iter().filter(apart).copied().collect();
+
     // Union-find over both kinds of pair.
     let mut parent: HashMap<i64, i64> = HashMap::new();
     fn root(parent: &mut HashMap<i64, i64>, id: i64) -> i64 {
@@ -364,6 +374,25 @@ mod tests {
     fn unit(v: &[f32]) -> Vec<f32> {
         let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
         v.iter().map(|x| x / n).collect()
+    }
+
+    /// The same shot saved as HEIC and JPEG is one photo's twins, not
+    /// copies: deleting one would take the other with it.
+    #[test]
+    fn twins_are_not_copies() {
+        let mut rows = vec![
+            row(1, "IMG_0001.HEIC", Kind::Heif, 2_000_000, 1000),
+            row(2, "IMG_0001.JPG", Kind::Jpeg, 2_000_000, 1000),
+            row(3, "IMG_0001 copy.JPG", Kind::Jpeg, 2_000_000, 1000),
+        ];
+        rows[0].pair_id = Some(2);
+        rows[1].pair_id = Some(1);
+        let sums = |_: &Path| Some(1u128);
+        let groups = find(&rows, None, &|_| None, &sums, &|_, _, _| {});
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].ids.contains(&3), "a real copy is still found");
+        let twins_alone = find(&rows[..2], None, &|_| None, &sums, &|_, _, _| {});
+        assert!(twins_alone.is_empty());
     }
 
     #[test]
