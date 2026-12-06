@@ -1,6 +1,6 @@
 import type { Chunk } from './stream';
 import { cacheVersion } from './version.svelte';
-import type { Album, BackupStatus, Bootstrap, CacheInfo, Deleted, Detail, DuplicateGroup, Edit, Exported, ExportPreset, FaceInPhoto, FacesStatus, Hit, Health, Junk, Label, LogEntry, ModelChoice, Models, Person, PetsStatus, Photo, RecipeRow, Settings, SmartStatus, Source, Subject, TextStatus, SyncChange, SyncResolved, Trash, TrashItem, UpdateStatus } from './types';
+import type { Album, BackupStatus, NetworkStatus, Bootstrap, CacheInfo, Deleted, Detail, DuplicateGroup, Edit, Exported, ExportPreset, FaceInPhoto, FacesStatus, Hit, Health, Junk, Label, LogEntry, ModelChoice, Models, Person, PetsStatus, Photo, RecipeRow, Settings, SmartStatus, Source, Subject, TextStatus, SyncChange, SyncResolved, Trash, TrashItem, UpdateStatus } from './types';
 
 /** Tells an edited picture's address from the plain one's (and from earlier edits). */
 export const editKey = (p: Photo) =>
@@ -114,6 +114,9 @@ export interface Api {
   saveSettings(settings: Settings): Promise<void>;
   backupStatus(): Promise<BackupStatus>;
   backupNow(): Promise<void>;
+  networkStatus(): Promise<NetworkStatus>;
+  /** Uploads new and changed photos to the network drive now. */
+  uploadNow(): Promise<void>;
   /** Reads every photo and its backup copy back and compares them (in the background). */
   checkBackup(): Promise<void>;
   /** How the library is doing; with `deep`, the database is read back too. */
@@ -263,6 +266,8 @@ function tauriApi(): Api {
     suggestInboxes: () => invoke('suggest_inboxes'),
     backupStatus: () => invoke('backup_status'),
     backupNow: () => invoke('backup_now'),
+    networkStatus: () => invoke('network_status'),
+    uploadNow: () => invoke('upload_now'),
     checkBackup: () => invoke('check_backup'),
     libraryHealth: (deep) => invoke('library_health', { deep }),
     retryFailed: () => invoke('retry_failed'),

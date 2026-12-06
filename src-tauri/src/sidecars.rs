@@ -53,6 +53,8 @@ pub fn start(app: tauri::AppHandle, state: Arc<AppState>) {
                 let started = std::time::Instant::now();
                 match fuji_core::guard(|| scan::save_sidecars(&state.lib, &ids)) {
                     Ok(saved) => {
+                        // New marks go up to the network drive too.
+                        crate::network::soon();
                         let took = started.elapsed();
                         if took > std::time::Duration::from_secs(3) {
                             log::info!(

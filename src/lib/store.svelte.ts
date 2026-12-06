@@ -6,6 +6,7 @@ import { cacheVersion } from './version.svelte';
 import type { Junk,
   Album,
   BackupStatus,
+  NetworkStatus,
   Collection,
   DuplicateGroup,
   Edit,
@@ -179,6 +180,7 @@ class Store {
   sync = $state.raw<SyncStatus | null>(null);
   toasts = $state.raw<Toast[]>([]);
   backup = $state.raw<BackupStatus | null>(null);
+  network = $state.raw<NetworkStatus | null>(null);
   /** Everyone and every pet, hidden strangers too. */
   allPeople = $state.raw<Person[]>([]);
   people = $derived(this.allPeople.filter((p) => !p.hidden && p.kind === 'person'));
@@ -572,6 +574,7 @@ class Store {
     this.editor = boot.editor;
     this.smart = boot.smart;
     this.backup = boot.backup;
+    this.network = boot.network;
     this.faces = boot.faces;
     this.petStatus = boot.pets;
     this.textStatus = boot.texts;
@@ -680,6 +683,9 @@ class Store {
       const was = this.textStatus;
       this.textStatus = t;
       if (t.phase === 'error' && t.error && was?.phase !== 'error') this.toast(t.error, 'error');
+    });
+    await api.listen<NetworkStatus>('network', (n) => {
+      this.network = n;
     });
     await api.listen<BackupStatus>('backup', (b) => {
       const before = this.backup;

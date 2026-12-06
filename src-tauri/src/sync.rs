@@ -352,6 +352,7 @@ fn run(
             crate::pets::spawn(app.clone(), state.clone());
             crate::texts::spawn(app.clone(), state.clone());
             crate::backup::soon();
+            crate::network::soon();
         }
         status.done += files.len();
         // Still arriving (not just waiting to try again): keep counting on

@@ -8,8 +8,16 @@ export interface HelpText {
 
 export const help = {
   library: {
-    text: 'The folders whose photos Fujicloud shows. Photos stay where they are: nothing is moved or copied. To share one library between several PCs, put it on a network drive (a NAS, a home server, a router with a USB drive) and add the same folder on every PC.',
-    example: 'Add \\\\NAS\\Photos on the desktop and the laptop: a photo starred on one shows the star on the other.',
+    text: 'The folders on this computer whose photos Fujicloud shows. Photos stay where they are: nothing is moved. To share them with other computers, set a network drive below: they\'re uploaded there, into a folder for this computer.',
+    example: 'D:\\Photos on this computer, uploaded to \\\\NAS\\Photos\\DESKTOP.',
+  },
+  network: {
+    text: 'A folder on a network drive (a NAS, a home server, a router with a USB drive) that every computer shares photos through. Each computer uploads its library into a folder of its own there, named after it, with the same folders inside. Photos deleted here go to the trash there too. Use the same network folder on every computer.',
+    example: 'The shared computer uploads its Wedding folder to \\\\NAS\\Photos\\Shared PC\\Wedding.',
+  },
+  networkName: {
+    text: 'The name of this computer\'s folder on the network drive. It\'s the computer\'s own name unless you give it another; each computer needs a different one.',
+    example: 'Shared PC, or Alex\'s laptop.',
   },
   inboxes: {
     text: 'Folders where new photos land before they belong to the library. Fujicloud watches them and copies each new photo into the library, sorted into a folder for the day it was taken.',

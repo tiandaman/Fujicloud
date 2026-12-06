@@ -4,6 +4,7 @@ mod faces;
 mod lanes;
 mod logfile;
 mod movies;
+mod network;
 mod pets;
 mod protocol;
 mod quiet;
@@ -46,6 +47,7 @@ pub struct AppState {
     pub smart: smart::Smart,
     pub reach: reach::Reach,
     pub backup: backup::Backup,
+    pub network: network::Network,
     pub faces: faces::Faces,
     pub pets: pets::Pets,
     pub texts: texts::Texts,
@@ -102,6 +104,7 @@ struct Bootstrap {
     editor: Option<String>,
     smart: smart::Status,
     backup: backup::Status,
+    network: network::Status,
     faces: faces::Status,
     pets: pets::Status,
     texts: texts::Status,
@@ -148,6 +151,7 @@ fn bootstrap(app: AppHandle, state: Shared) -> CmdResult<Bootstrap> {
         editor: editor.map(|p| p.to_string_lossy().into_owned()),
         smart: state.smart.status(&state),
         backup: state.backup.status(&state),
+        network: state.network.status(&state),
         faces: state.faces.status(&state),
         pets: state.pets.status(&state),
         texts: state.texts.status(&state),
@@ -797,6 +801,19 @@ fn discard_photos(
         gone(&mut deleted, d, result, true);
     }
     drop(folders); // notes the deletions in each trash
+    // Their copies on the network drive go too.
+    let mut by_root: std::collections::HashMap<&Path, Vec<PathBuf>> = Default::default();
+    for d in local.iter().chain(&network) {
+        if deleted.ids.contains(&d.id) {
+            by_root
+                .entry(d.root.as_path())
+                .or_default()
+                .extend(d.files.iter().cloned());
+        }
+    }
+    for (root, files) in by_root {
+        state.network.deleted(state, root, &files);
+    }
     state.lib.remove_photos(&deleted.ids).map_err(err)?;
     log::info!(
         "deleted {} photos to {:?}; {} failed",
@@ -2203,10 +2220,18 @@ fn save_settings(app: AppHandle, state: Shared, mut settings: Settings) -> CmdRe
     state.lib.set_bold_pets(settings.pets_bold);
     fuji_core::ingest::set_thorough(settings.thorough_copies);
     let new_backup = settings.backup_to != state.settings.read().backup_to;
+    let new_network = {
+        let now = state.settings.read();
+        settings.network != now.network || settings.network_name != now.network_name
+    };
     *state.settings.write() = settings;
     if new_backup {
         backup::now();
         let _ = app.emit("backup", state.backup.status(&state));
+    }
+    if new_network {
+        network::now();
+        let _ = app.emit("network", state.network.status(&state));
     }
     if import_changed {
         restart_sync(&app, state.inner())
@@ -2223,6 +2248,16 @@ fn backup_status(state: Shared) -> backup::Status {
 #[tauri::command]
 fn backup_now() {
     backup::now();
+}
+
+#[tauri::command(async)]
+fn network_status(state: Shared) -> network::Status {
+    state.network.status(&state)
+}
+
+#[tauri::command]
+fn upload_now() {
+    network::now();
 }
 
 /// Reads every photo in the library and its backup copy, and compares them.
@@ -2500,6 +2535,7 @@ pub fn run() {
                 smart: smart::Smart::default(),
                 reach: reach::Reach::default(),
                 backup: backup::Backup::new(data.join("backup.json")),
+                network: network::Network::new(data.join("network.json")),
                 faces: faces::Faces::default(),
                 pets: pets::Pets::default(),
                 texts: texts::Texts::default(),
@@ -2557,6 +2593,7 @@ pub fn run() {
             quiet::spawn(handle.clone(), state.clone());
             watch::spawn(handle.clone(), state.clone());
             backup::start(handle.clone(), state.clone());
+            network::start(handle.clone(), state.clone());
             update::spawn(handle.clone(), state.clone());
             spawn_scan(handle, state);
             Ok(())
@@ -2588,6 +2625,8 @@ pub fn run() {
             suggest_inboxes,
             backup_status,
             backup_now,
+            network_status,
+            upload_now,
             cache_info,
             rebuild_thumbnails,
             delete_photos,

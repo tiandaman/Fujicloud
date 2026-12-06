@@ -34,6 +34,7 @@ pub mod hdr;
 pub mod ingest;
 pub mod junk;
 pub mod meta;
+pub mod network;
 pub mod pathdate;
 pub mod people;
 pub mod raf;

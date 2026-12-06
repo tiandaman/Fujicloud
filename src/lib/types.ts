@@ -141,6 +141,10 @@ export interface Settings {
   inboxes: Inbox[];
   importTo: string | null;
   backupTo: string | null;
+  /** The network drive every computer shares photos through, e.g. \\NAS\Photos. */
+  network: string | null;
+  /** This computer's folder name there (the computer's own name when null). */
+  networkName: string | null;
   parallelCopies: number;
   writeXmp: boolean;
   /** Ask before taking changes made on another PC. */
@@ -218,6 +222,7 @@ export interface Bootstrap {
   editor: string | null;
   smart: SmartStatus;
   backup: BackupStatus;
+  network: NetworkStatus;
   faces: FacesStatus;
   pets: PetsStatus;
   texts: TextStatus;
@@ -279,6 +284,21 @@ export interface TextStatus {
   read: number;
   withText: number;
   error: string | null;
+}
+
+export interface NetworkStatus {
+  /** This computer's folder on the network drive, or null when off. */
+  target: string | null;
+  /** That folder's name. */
+  name: string;
+  /** Unix seconds when the last complete upload finished. */
+  lastUploaded: number | null;
+  running: boolean;
+  done: number;
+  total: number;
+  error: string | null;
+  /** Library folders already on the network drive (not uploaded). */
+  onTheDrive: string[];
 }
 
 export interface BackupStatus {

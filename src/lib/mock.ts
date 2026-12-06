@@ -2,7 +2,7 @@
 // browser (`npm run dev`) without the Rust backend or a camera.
 
 import type { Api } from './api';
-import type { Album, BackupStatus, Bootstrap, Detail, FaceInPhoto, FacesStatus, Hit, Kind, Label, Models, Person, PetsStatus, Photo, Recipe, RecipeRow, Settings, SmartStatus, Source, TextStatus, SyncChange, SyncResolved, TrashItem, UpdateStatus } from './types';
+import type { Album, BackupStatus, NetworkStatus, Bootstrap, Detail, FaceInPhoto, FacesStatus, Hit, Kind, Label, Models, Person, PetsStatus, Photo, Recipe, RecipeRow, Settings, SmartStatus, Source, TextStatus, SyncChange, SyncResolved, TrashItem, UpdateStatus } from './types';
 
 const FILMS = ['Classic Chrome', 'Classic Neg.', 'Provia', 'Velvia', 'Acros', 'Nostalgic Neg.', 'Reala Ace', 'Eterna', 'Astia', 'Pro Neg. Hi', 'Acros +R', 'Monochrome'];
 const FILM_WEIGHTS = [18, 16, 12, 9, 8, 7, 7, 5, 5, 4, 3, 2];
@@ -266,6 +266,8 @@ export function mockApi(): Api {
     inboxes: [{ path: 'C:\\Users\\me\\Pictures\\FUJIFILM PC AutoSave', cleanup: false }],
     importTo: '\\\\NAS\\Photos',
     backupTo: 'E:\\Fujicloud Backup',
+    network: null,
+    networkName: null,
     parallelCopies: 4,
     writeXmp: true,
     reviewSync: true,
@@ -352,6 +354,13 @@ export function mockApi(): Api {
       })),
     );
   }
+  let network: NetworkStatus = { target: null, name: 'DESKTOP', lastUploaded: null, running: false, done: 0, total: 0, error: null, onTheDrive: [] };
+  const networkStatus = (): NetworkStatus => ({
+    ...network,
+    name: settings.networkName || 'DESKTOP',
+    target: settings.network ? `${settings.network.replace(/[\\/]+$/, '')}\\${settings.networkName || 'DESKTOP'}` : null,
+    onTheDrive: settings.network ? sources.map((s) => s.path).filter((p) => p.toLowerCase().startsWith(settings.network!.toLowerCase())) : [],
+  });
   const keptJunk = new Set<number>();
   let backup: BackupStatus = {
     target: settings.backupTo,
@@ -479,7 +488,7 @@ export function mockApi(): Api {
 
   return {
     native: false,
-    bootstrap: async (): Promise<Bootstrap> => ({ version: '0.2.0', sources, settings, effects: false, editor: 'C:\\Program Files\\Adobe\\Adobe Photoshop 2026\\Photoshop.exe', smart, backup, faces, pets, texts, models: models() }),
+    bootstrap: async (): Promise<Bootstrap> => ({ version: '0.2.0', sources, settings, effects: false, editor: 'C:\\Program Files\\Adobe\\Adobe Photoshop 2026\\Photoshop.exe', smart, backup, network: networkStatus(), faces, pets, texts, models: models() }),
     listPhotos: async () => photos,
     listSources: async () => sources,
     async photoDetail(id) {
@@ -825,6 +834,19 @@ export function mockApi(): Api {
     openDefault: async () => {},
     async saveSettings(s) {
       settings = s;
+      emit('network', networkStatus());
+    },
+    networkStatus: async () => networkStatus(),
+    async uploadNow() {
+      network = { ...network, running: true, done: 0, total: 30, error: null };
+      emit('network', networkStatus());
+      for (let i = 1; i <= 30; i += 6) {
+        await delay(120);
+        network = { ...network, done: i };
+        emit('network', networkStatus());
+      }
+      network = { ...network, running: false, done: 30, lastUploaded: Date.now() / 1000 };
+      emit('network', networkStatus());
     },
     backupStatus: async () => backup,
     async checkBackup() {

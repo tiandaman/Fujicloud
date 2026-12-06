@@ -23,6 +23,12 @@ pub struct Settings {
     pub inbox: Option<PathBuf>,
     /// A second drive or synced folder the library is mirrored to.
     pub backup_to: Option<PathBuf>,
+    /// The network drive every computer shares photos through, e.g.
+    /// `\\NAS\Photos`: this computer uploads into a folder of its own there.
+    pub network: Option<PathBuf>,
+    /// The name of this computer's folder on the network drive (the
+    /// computer's own name when unset).
+    pub network_name: Option<String>,
     /// Library folder new shots are copied to, e.g. `\\SHIELD\Samsung_T7\Photos`.
     pub import_to: Option<PathBuf>,
     /// Number of files copied to the library at once.
@@ -76,6 +82,8 @@ impl Default for Settings {
             inboxes: Vec::new(),
             inbox: None,
             backup_to: None,
+            network: None,
+            network_name: None,
             import_to: None,
             parallel_copies: 4,
             write_xmp: true,

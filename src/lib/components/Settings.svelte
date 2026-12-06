@@ -34,7 +34,7 @@
     JSON.stringify({ ...s, smartSearch: undefined, smartGpu: undefined, faces: undefined, pets: undefined, cacheVersion: undefined });
   const dirty = $derived(comparable(draft) !== comparable(store.settings));
 
-  async function pick(key: 'importTo' | 'backupTo' | 'editorPath', title: string) {
+  async function pick(key: 'importTo' | 'backupTo' | 'network' | 'editorPath', title: string) {
     const path = await api.pickFolder(title);
     if (path) draft[key] = path;
   }
@@ -47,6 +47,8 @@
       inboxes: draft.inboxes.filter((i) => i.path.trim()).map((i) => ({ path: i.path.trim(), cleanup: i.cleanup && !isCloud(i.path) })),
       importTo: clean(draft.importTo),
       backupTo: clean(draft.backupTo),
+      network: clean(draft.network),
+      networkName: clean(draft.networkName),
       editorPath: clean(draft.editorPath),
       // As they are now, not as they were when this opened.
       ...live(store.settings),
@@ -162,9 +164,9 @@
     <section>
       <h3><Icon name="drive" size={16} /> Library <Help {...help.library} /></h3>
       <p class="hint">
-        Where your photos are kept for good. Usually just one folder on a network drive (a NAS, a home server, a router with a USB drive)
-        that every PC adds, e.g. <code>\\NAS\Photos</code>; or a folder on this PC. Folders new photos first land in (Camera Roll,
-        iCloud Photos, a card import) belong under <strong>New photos</strong> below, not here.
+        The folders on this computer where your photos are kept, e.g. <code>D:\Photos</code>. To share them with other computers, set a
+        <strong>network drive</strong> below. Folders new photos first land in (Camera Roll, iCloud Photos, a card import) belong under
+        <strong>New photos</strong>, not here.
       </p>
       <ul class="sources">
         {#each store.sources as s (s.id)}
@@ -190,6 +192,53 @@
         <button class="btn" onclick={addSource} disabled={!newSource.trim()}>Add path</button>
         <button class="btn" onclick={async () => { const p = await api.pickFolder('Add a photo folder'); if (p) store.addSource(p); }}>Browse…</button>
       </div>
+    </section>
+
+    <section>
+      <h3><Icon name="drive" size={16} /> Network drive <Help {...help.network} /></h3>
+      <p class="hint">
+        A folder on a network drive that every computer shares photos through, e.g. <code>\\NAS\Photos</code>. This computer uploads
+        its library into a folder of its own there, keeping the same folders inside, and a photo deleted here goes to the trash there too.
+      </p>
+      <label class="row">
+        <span>Network folder</span>
+        <div class="inline grow">
+          <input class="field grow" placeholder="\\NAS\Photos (off when empty)" bind:value={draft.network} />
+          <button class="btn" onclick={() => pick('network', 'Network folder to share photos through')}>Browse…</button>
+        </div>
+      </label>
+      {#if draft.network?.trim()}
+        <label class="row">
+          <span>This computer's folder <Help {...help.networkName} /></span>
+          <input class="field grow" placeholder={store.network?.name ?? 'This computer'} bind:value={draft.networkName} />
+        </label>
+        <p class="hint">
+          Uploads to <span class="mono">{draft.network.trim().replace(/[\\/]+$/, '')}\{draft.networkName?.trim() || store.network?.name || 'This computer'}</span>
+        </p>
+      {/if}
+      {#if store.network?.target && store.network.onTheDrive.length}
+        <p class="warn">
+          <Icon name="info" size={14} />
+          {store.network.onTheDrive.length === 1 ? 'A library folder is' : 'Some library folders are'} on the network drive already
+          ({store.network.onTheDrive.join(', ')}), so {store.network.onTheDrive.length === 1 ? "it isn't" : "they aren't"} uploaded. Only
+          folders on this computer are.
+        </p>
+      {/if}
+      {#if store.network?.target && store.settings?.network}
+        <div class="row">
+          <div class="grow">
+            <span>
+              {#if store.network.running}Uploading… {store.network.total ? `${formatCount(store.network.done)} of ${formatCount(store.network.total)} files` : 'looking for changes'}
+              {:else if store.network.lastUploaded}Up to date as of {formatAgo(store.network.lastUploaded)}
+              {:else}Not uploaded yet{/if}
+            </span>
+            {#if store.network.error && !store.network.running}<small class="warn">{store.network.error}</small>{/if}
+          </div>
+          <button class="btn" disabled={store.network.running} onclick={() => api.uploadNow()}>
+            <Icon name="sync" size={14} /> Upload now
+          </button>
+        </div>
+      {/if}
     </section>
 
     <section>
