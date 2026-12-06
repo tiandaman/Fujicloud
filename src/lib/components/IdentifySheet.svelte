@@ -19,6 +19,19 @@
 
   let name = $state('');
   let picked = $state<number[]>([]);
+  /** The photo shown big at the top: the one clicked, else the first. */
+  let shown = $state<number | null>(null);
+  const current = $derived(photos.find((p) => p.id === shown) ?? photos[0]);
+  const currentAt = $derived(current ? photos.indexOf(current) : -1);
+  function step(by: number) {
+    const to = photos[currentAt + by];
+    if (to) shown = to.id;
+  }
+  // Another group: start again from its first photo.
+  $effect(() => {
+    void id;
+    shown = null;
+  });
   let panel: HTMLDivElement;
   let scrim: HTMLDivElement;
   let input = $state<HTMLInputElement>();
@@ -147,6 +160,27 @@
       <button class="round" title="Close (Esc)" aria-label="Close" onclick={close}><Icon name="x" size={14} /></button>
     </header>
 
+    {#if current}
+      {@const mine = (boxes[current.id] ?? []).filter((f) => f.personId === group.id)}
+      {@const others = (boxes[current.id] ?? []).length - mine.length}
+      <div class="big">
+        <div class="frame" style:aspect-ratio="{current.width || 3} / {current.height || 2}">
+          <img src={api.previewUrl(current)} alt={current.name} draggable="false" ondblclick={() => store.open(current.id, photos.map((x) => x.id))} />
+          {#if others > 0}
+            {#each mine as f (f.id)}
+              <i class="box" style:left="{f.bbox[0] * 100}%" style:top="{f.bbox[1] * 100}%" style:width="{f.bbox[2] * 100}%" style:height="{f.bbox[3] * 100}%"></i>
+            {/each}
+          {/if}
+        </div>
+        {#if photos.length > 1}
+          <button class="round nav prev" title="Previous photo" aria-label="Previous photo" disabled={currentAt <= 0} onclick={() => step(-1)}><Icon name="back" size={15} /></button>
+          <button class="round nav next" title="Next photo" aria-label="Next photo" disabled={currentAt >= photos.length - 1} onclick={() => step(1)}><Icon name="next" size={15} /></button>
+          <span class="count">{currentAt + 1} of {photos.length}</span>
+        {/if}
+        <button class="round open" title="Open in the viewer" aria-label="Open in the viewer" onclick={() => store.open(current.id, photos.map((x) => x.id))}><Icon name="expand" size={14} /></button>
+      </div>
+    {/if}
+
     <div class="name">
       <input
         bind:this={input}
@@ -175,12 +209,14 @@
         {@const on = picked.includes(p.id)}
         {@const mine = (boxes[p.id] ?? []).filter((f) => f.personId === group.id)}
         {@const others = (boxes[p.id] ?? []).length - mine.length}
+        <!-- Click to see it big; the circle in the corner marks it as not this one. -->
         <button
           class="photo"
           class:on
+          class:shown={current?.id === p.id}
           style:aspect-ratio="{p.width || 3} / {p.height || 2}"
-          title={on ? 'Unselect' : `Select if this isn't ${pets ? 'the same pet' : 'the same person'}`}
-          onclick={() => (picked = on ? picked.filter((x) => x !== p.id) : [...picked, p.id])}
+          title="See it big"
+          onclick={() => (shown = p.id)}
           ondblclick={() => store.open(p.id, photos.map((x) => x.id))}
         >
           <img src={api.thumbUrl(p)} alt={p.name} loading="lazy" draggable="false" />
@@ -190,7 +226,20 @@
               <i class="box" style:left="{f.bbox[0] * 100}%" style:top="{f.bbox[1] * 100}%" style:width="{f.bbox[2] * 100}%" style:height="{f.bbox[3] * 100}%"></i>
             {/each}
           {/if}
-          {#if on}<span class="tick"><Icon name="check" size={11} stroke={3} /></span>{/if}
+          <span
+            class="tick"
+            class:on
+            role="checkbox"
+            aria-checked={on}
+            tabindex="-1"
+            title={on ? 'Unselect' : `Not ${pets ? 'the same pet' : 'the same person'}: select`}
+            onclick={(e) => {
+              e.stopPropagation();
+              picked = on ? picked.filter((x) => x !== p.id) : [...picked, p.id];
+            }}
+            onkeydown={() => {}}
+            ondblclick={(e) => e.stopPropagation()}
+          >{#if on}<Icon name="check" size={11} stroke={3} />{/if}</span>
         </button>
       {/each}
     </div>
@@ -204,8 +253,11 @@
           {pets ? 'Not my pet' : 'I don’t know them'}
         </button>
         <button class="btn subtle" onclick={seeAll}>Open all photos</button>
+        {#if current && photos.length > 1}
+          <button class="btn subtle" onclick={() => (picked = [current.id])}>This one isn’t {pets ? 'the same pet' : 'the same person'}…</button>
+        {/if}
       {/if}
-      <span class="faint hint">Click a photo that doesn’t belong · double-click to look closer</span>
+      <span class="faint hint">Click a photo to see it big · tick its circle if it doesn’t belong</span>
     </footer>
   {/if}
 </div>
@@ -224,8 +276,8 @@
     top: 50%;
     display: flex;
     flex-direction: column;
-    width: min(560px, calc(100vw - 48px));
-    max-height: min(640px, calc(100vh - 80px));
+    width: min(760px, calc(100vw - 48px));
+    max-height: calc(100vh - 48px);
     margin: 0;
     translate: -50% -50%;
     padding: 16px 16px 12px;
@@ -330,9 +382,70 @@
     border-radius: 50%;
     object-fit: cover;
   }
+  .big {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: min(46vh, 440px);
+    margin-top: 12px;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+  }
+  .frame {
+    position: relative;
+    height: 100%;
+    max-width: 100%;
+  }
+  .frame img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    cursor: zoom-in;
+  }
+  .big .nav,
+  .big .open {
+    position: absolute;
+    width: 34px;
+    height: 34px;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+  }
+  .big .nav {
+    top: 50%;
+    translate: 0 -50%;
+  }
+  .big .prev {
+    left: 10px;
+  }
+  .big .next {
+    right: 10px;
+  }
+  .big .open {
+    top: 10px;
+    right: 10px;
+  }
+  .big .nav:hover:not(:disabled),
+  .big .open:hover {
+    background: rgba(0, 0, 0, 0.8);
+    color: #fff;
+  }
+  .count {
+    position: absolute;
+    bottom: 9px;
+    left: 50%;
+    translate: -50% 0;
+    padding: 2px 9px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: 11px;
+  }
   .photos {
     flex: 1;
-    min-height: 120px;
+    min-height: 90px;
+    max-height: 190px;
     display: flex;
     flex-wrap: wrap;
     align-content: flex-start;
@@ -344,7 +457,7 @@
   }
   .photo {
     position: relative;
-    height: 108px;
+    height: 84px;
     padding: 0;
     border: 0;
     border-radius: 7px;
@@ -357,6 +470,10 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  .photo.shown {
+    outline: 2.5px solid var(--accent);
+    outline-offset: -2.5px;
   }
   .photo.on {
     outline: 2.5px solid #ff9f0a;
@@ -378,11 +495,23 @@
     left: 5px;
     display: grid;
     place-items: center;
-    width: 18px;
-    height: 18px;
+    width: 20px;
+    height: 20px;
+    border: 2px solid rgba(255, 255, 255, 0.85);
     border-radius: 50%;
-    background: #ff9f0a;
+    background: rgba(0, 0, 0, 0.35);
     color: #000;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .photo:hover .tick,
+  .photo.shown .tick,
+  .tick.on {
+    opacity: 1;
+  }
+  .tick.on {
+    border-color: #ff9f0a;
+    background: #ff9f0a;
   }
   footer {
     display: flex;
