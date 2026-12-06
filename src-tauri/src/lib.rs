@@ -81,7 +81,7 @@ fn reachable(state: &AppState, path: &Path) -> CmdResult<()> {
         .flatten()
         .map_or_else(|| "its folder".to_owned(), |s| s.label);
     Err(format!(
-        "{label} can't be reached right now. Is the Shield switched on?"
+        "{label} can't be reached right now. Is the drive, or the device it's on, switched on?"
     ))
 }
 

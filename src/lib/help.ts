@@ -8,20 +8,20 @@ export interface HelpText {
 
 export const help = {
   library: {
-    text: 'The folders whose photos Fujicloud shows. Photos stay where they are: nothing is moved or copied. Add the same Shield folder on every PC and they all share one library.',
-    example: 'Add \\\\SHIELD\\Samsung_T7\\Photos on the desktop and both laptops: a photo starred on one shows the star on the others.',
+    text: 'The folders whose photos Fujicloud shows. Photos stay where they are: nothing is moved or copied. To share one library between several PCs, put it on a network drive (a NAS, a home server, a router with a USB drive) and add the same folder on every PC.',
+    example: 'Add \\\\NAS\\Photos on the desktop and the laptop: a photo starred on one shows the star on the other.',
   },
   inboxes: {
     text: 'Folders where new photos land before they belong to the library. Fujicloud watches them and copies each new photo into the library, sorted into a folder for the day it was taken.',
-    example: 'Copy a card into C:\\Camera import: a minute later the photos are on the Shield in Photos\\2026\\2026-12-05, and on every PC.',
+    example: 'Copy a card into C:\\Camera import: a minute later the photos are in the library under 2026\\2026-12-05, and on every PC that shares it.',
   },
   inboxCleanup: {
     text: 'After a photo is safely in the library (checked byte for byte), move the inbox copy to the Recycle Bin so the inbox doesn\'t fill up. Never for iCloud, where deleting would delete from the phone too.',
-    example: 'The card\'s 300 photos are copied to the Shield, then the 300 in C:\\Camera import go to the Recycle Bin.',
+    example: 'The card\'s 300 photos are copied to the library, then the 300 in C:\\Camera import go to the Recycle Bin.',
   },
   importTo: {
-    text: 'The library folder new photos are copied into. Usually the Shield, so every PC gets them.',
-    example: '\\\\SHIELD\\Samsung_T7\\Photos',
+    text: 'The library folder new photos are copied into. If several PCs share a library on a network drive, use that folder so every PC gets them.',
+    example: '\\\\NAS\\Photos, or D:\\Photos for a library on this PC only.',
   },
   parallel: {
     text: 'How many photos are copied to the library at the same time while importing. Higher is usually faster over a network; too high on Wi-Fi just makes the copies compete. Only affects importing.',
@@ -29,7 +29,7 @@ export const help = {
   },
   backup: {
     text: 'A second, separate folder that Fujicloud copies the whole library into and checks every month. Nobody works in it, and nothing is ever deleted from it, so a photo deleted or spoiled in the library is still here. Needs its own folder beside the library, not inside it. Turn it on on one PC only.',
-    example: 'Library \\\\SHIELD\\Samsung_T7\\Photos, backup \\\\SHIELD\\Samsung_T7\\Fujicloud Backup (or a second drive, which also survives the first one failing).',
+    example: 'Library \\\\NAS\\Photos, backup \\\\NAS\\Fujicloud Backup beside it. A backup on a second drive also survives the first one failing.',
   },
   editor: {
     text: 'The program Edit opens photos in. Photoshop is found by itself; set this only to use another one.',
@@ -41,7 +41,7 @@ export const help = {
   },
   sidecars: {
     text: 'Saves stars, picks, labels, favourites, albums and names in a small .xmp file next to each photo. That\'s how the other PCs (and Lightroom or Bridge) see them. Leave it on when PCs share a library.',
-    example: 'You give DSCF0042.RAF 5 stars on the laptop: DSCF0042.xmp is saved beside it on the Shield, and the desktop shows 5 stars.',
+    example: 'You give DSCF0042.RAF 5 stars on the laptop: DSCF0042.xmp is saved beside it in the shared library, and the desktop shows 5 stars.',
   },
   review: {
     text: 'When another PC changed stars, picks, labels, albums or deleted photos, show what changed and let you take or skip each one, instead of taking it all straight away.',
@@ -49,7 +49,7 @@ export const help = {
   },
   background: {
     text: 'Closing the window leaves Fujicloud running by the clock, so importing, syncing, backing up and analysing carry on. Click the icon to open the window; right-click it to quit.',
-    example: 'Close it on the desktop at night: the photos copied onto the Shield from a laptop are backed up and analysed by morning.',
+    example: 'Close it on the desktop at night: photos added to the library from a laptop are backed up and analysed by morning.',
   },
   models: {
     text: 'How big the models that look at your photos are. Bigger is more accurate but slower and a bigger download. It\'s chosen from this PC\'s processor, memory and graphics card.',
@@ -65,26 +65,26 @@ export const help = {
   },
   faces: {
     text: 'Finds faces and groups each person\'s photos. Name a group once and every photo of them, new ones too, is filed under the name. Done on this PC; no face leaves it.',
-    example: 'Name one group “Cherry”: People → Cherry shows her 457 photos.',
+    example: 'Name one group “Alex”: People → Alex shows every photo Alex is in.',
   },
   pets: {
     text: 'Finds cats and dogs and tells your pets apart, so each one\'s photos are together. Name a pet once; it learns from every name and correction.',
-    example: 'Name the orange cat “Jettpack”: new photos of him are filed under Jettpack.',
+    example: 'Name the orange cat “Milo”: new photos of Milo are filed under Milo.',
   },
   text: {
     text: 'Reads the writing in photos (signs, menus, labels, screenshots) so you can search for it. Done on this PC.',
     example: 'Search “Halifax” to find the photo of the ferry sign.',
   },
   cache: {
-    text: 'Small copies of every photo kept on this PC so the grid scrolls fast and photos still browse when the Shield is off. Safe to rebuild; your photos aren\'t touched.',
-    example: 'With the Shield switched off, the whole library still shows; only full-size originals wait for it.',
+    text: 'Small copies of every photo kept on this PC so the grid scrolls fast and photos still browse when the network drive is off. Safe to rebuild; your photos aren\'t touched.',
+    example: 'With the network drive switched off, the whole library still shows; only full-size originals wait for it.',
   },
 } satisfies Record<string, HelpText>;
 
 /** For the sidebar's views: a hover saying what each one shows. */
 export const viewHelp: Record<string, string> = {
   all: 'Every photo in the library, newest first.',
-  recent: 'Photos that arrived in the last week, newest arrivals first. Watch it to see photos coming in from the Shield. E.g. a card copied in on the laptop shows here on the desktop within seconds.',
+  recent: 'Photos that arrived in the last week, newest arrivals first. Watch it to see photos coming in from other PCs. E.g. a card copied in on the laptop shows here on the desktop within seconds.',
   favorites: 'Photos you marked with the heart (press . or click ♡).',
   map: 'Photos on a map, by where they were taken.',
   picks: 'Photos you picked (press P): the ones worth keeping or sharing.',
@@ -92,5 +92,5 @@ export const viewHelp: Record<string, string> = {
   rejected: 'Photos you rejected (press X). Hidden everywhere else; delete them all from here when you\'re sure.',
   duplicates: 'The same photo saved more than once. Keep the one marked KEEP and delete the rest, one group or all at once. E.g. a photo imported twice, or saved again smaller for the web.',
   cleanup: 'Photos that are probably useless: black, blank, blown-out or blurred. Look through them, then delete or keep. E.g. a shot taken by accident inside a pocket.',
-  trash: 'Photos deleted from a library on the Shield or another network drive, kept so they can be brought back. Photos deleted from this PC\'s own disk go to the Recycle Bin instead.',
+  trash: 'Photos deleted from a library on a network drive, kept so they can be brought back. Photos deleted from this PC\'s own disk go to the Recycle Bin instead.',
 };

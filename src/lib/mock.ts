@@ -97,7 +97,7 @@ function buildLibrary(days = 140): Photo[] {
     const body = BODIES[Math.floor(r() * BODIES.length)];
     const count = 4 + Math.floor(r() ** 2 * 40);
     const rawJpeg = r() < 0.45;
-    const folder = `\\\\SHIELD\\Samsung_T7\\Photos\\${new Date(t * 1000).toISOString().slice(0, 4)}\\${new Date(t * 1000).toISOString().slice(0, 10)}`;
+    const folder = `\\\\NAS\\Photos\\${new Date(t * 1000).toISOString().slice(0, 4)}\\${new Date(t * 1000).toISOString().slice(0, 10)}`;
     for (let i = 0; i < count; i++) {
       const lens = body.lenses[Math.floor(r() * body.lenses.length)];
       const portrait = r() < 0.22;
@@ -258,12 +258,12 @@ export function mockApi(): Api {
   // `?days=3000` builds a ~50k photo library for performance testing.
   const days = Number(new URLSearchParams(location.search).get('days')) || 140;
   let photos = empty ? [] : buildLibrary(days);
-  // `?offline` shows the library as if the Shield were switched off.
+  // `?offline` shows the library as if the network drive were switched off.
   const offline = new URLSearchParams(location.search).has('offline');
-  let sources: Source[] = empty ? [] : [{ id: 1, path: '\\\\SHIELD\\Samsung_T7\\Photos', label: 'Shield · Samsung T7', count: photos.length, offline }];
+  let sources: Source[] = empty ? [] : [{ id: 1, path: '\\\\NAS\\Photos', label: 'NAS · Photos', count: photos.length, offline }];
   let settings: Settings = {
     inboxes: [{ path: 'C:\\Users\\me\\Pictures\\FUJIFILM PC AutoSave', cleanup: false }],
-    importTo: '\\\\SHIELD\\Samsung_T7\\Photos',
+    importTo: '\\\\NAS\\Photos',
     backupTo: 'E:\\Fujicloud Backup',
     parallelCopies: 4,
     writeXmp: true,
@@ -337,12 +337,12 @@ export function mockApi(): Api {
     running: false,
     done: 0,
     total: 0,
-    error: offline ? "Shield · Samsung T7 can't be reached, so it wasn't backed up" : null,
+    error: offline ? "NAS · Photos can't be reached, so it wasn't backed up" : null,
     checking: false,
     checkDone: 0,
     checkTotal: 0,
     lastChecked: Date.now() / 1000 - 12 * 86400,
-    damaged: new URLSearchParams(location.search).has('review') ? ['\\\\SHIELD\\Samsung_T7\\Photos\\2026\\2026-10-13\\DSCF9981.RAF'] : [],
+    damaged: new URLSearchParams(location.search).has('review') ? ['\\\\NAS\\Photos\\2026\\2026-10-13\\DSCF9981.RAF'] : [],
     damagedSide: new URLSearchParams(location.search).has('review') ? ['backup'] : [],
     unreadable: [],
     checkSame: photos.length,
@@ -791,7 +791,7 @@ export function mockApi(): Api {
         sidecarsOwed: sick ? 14 : 0,
         sidecarsOn: settings.writeXmp,
         held: review.length,
-        offline: offline ? ['Shield · Samsung T7'] : [],
+        offline: offline ? ['NAS · Photos'] : [],
         unshown: sick ? 3 : 0,
         unshownIds: sick ? photos.slice(3, 6).map((p) => p.id) : [],
         smart: settings.smartSearch ? { todo: 0, unreadable: 0, unreadableIds: [] } : null,
@@ -896,11 +896,11 @@ export function mockApi(): Api {
     closeWindow: async () => {},
     note: (text) => console.info('log:', text),
     recentProblems: async () => [
-      { at: '2026-11-13 17:40:09', problem: false, text: "pets: couldn't read \\\\SHIELD\\Samsung_T7\\Photos\\2026\\2026-10-13\\IMG_4411.HEIC: not a picture this app can open" },
+      { at: '2026-11-13 17:40:09', problem: false, text: "pets: couldn't read \\\\NAS\\Photos\\2026\\2026-10-13\\IMG_4411.HEIC: not a picture this app can open" },
       { at: '2026-11-13 17:38:51', problem: true, text: 'problem in a worker: index out of range\nat faces::scan' },
       { at: '2026-11-12 09:12:00', problem: false, text: 'backup check: couldn’t read D:\\Backup\\Photos\\2025\\DSCF1200.RAF: The device is not ready' },
     ],
-    pickFolder: async () => window.prompt('Folder path (mock)', '\\\\SHIELD\\Samsung_T7\\Photos'),
+    pickFolder: async () => window.prompt('Folder path (mock)', '\\\\NAS\\Photos'),
     async listen(event, cb) {
       const set = listeners.get(event) ?? new Set();
       set.add(cb as (p: unknown) => void);

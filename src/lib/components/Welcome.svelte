@@ -14,16 +14,16 @@
 <div class="welcome">
   <img class="logo" src="/icon.svg" alt="" width="84" height="84" />
   <h1>Welcome to Fujicloud</h1>
-  <p class="lede">Your whole Fujifilm library in one fast place: the Shield's SSD, this laptop, and every new shot straight from the camera.</p>
+  <p class="lede">Your whole photo library in one fast place: a shared network drive, this PC, and every new shot straight from the camera or phone.</p>
 
   <div class="steps">
     <div class="step">
       <span class="n">1</span>
       <div>
         <h3>Add your library</h3>
-        <p>Point at the Shield's shared drive (e.g. <code>\\SHIELD\Samsung_T7</code>) or any folder.</p>
+        <p>Point at a folder on this PC, or on a network drive several PCs share (e.g. <code>\\NAS\Photos</code>).</p>
         <div class="inline">
-          <input class="field" placeholder="\\SHIELD\Samsung_T7\Photos" bind:value={path} onkeydown={(e) => e.key === 'Enter' && path.trim() && store.addSource(path.trim())} />
+          <input class="field" placeholder="\\NAS\Photos or D:\Photos" bind:value={path} onkeydown={(e) => e.key === 'Enter' && path.trim() && store.addSource(path.trim())} />
           <button class="btn primary" onclick={() => (path.trim() ? store.addSource(path.trim()) : browse())}>
             {path.trim() ? 'Add' : 'Browse…'}
           </button>
@@ -34,7 +34,7 @@
       <span class="n">2</span>
       <div>
         <h3>Turn on camera sync</h3>
-        <p>New shots arriving over Wi-Fi are copied to the Shield and appear here automatically.</p>
+        <p>New shots copied from a card, sent over Wi-Fi or synced from a phone are copied into the library and appear here automatically.</p>
         <button class="btn" onclick={() => (store.settingsOpen = true)}><Icon name="wifi" size={15} /> Set up sync</button>
       </div>
     </div>

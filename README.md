@@ -1,17 +1,18 @@
 # Fujicloud
 
-A fast, good-looking photo library for Fujifilm shooters on Windows. It brings the
-SSD plugged into your NVIDIA Shield, your laptop, and new shots coming off the camera
-over Wi-Fi into one place, with a Photos-style grid that stays smooth at tens of
-thousands of images.
+A fast, good-looking photo library for Windows, made with Fujifilm shooters in mind.
+It brings a library on a shared network drive (a NAS, a home server, a router with a
+USB drive, an NVIDIA Shield), the PCs that use it, and new shots from the camera or
+phone into one place, with a Photos-style grid that stays smooth at tens of thousands
+of images. It works just as well with a library on one PC's own disk.
 
 ```
- ┌────────────┐  Wi-Fi   ┌──────────────────────────┐   LAN (SMB)   ┌──────────────────┐
- │  Fujifilm  │ ───────▶ │  Laptop: Fujicloud       │ ────────────▶ │  NVIDIA Shield   │
- │  camera    │ PC Auto- │  • watches the inbox     │  parallel     │  USB SSD         │
- └────────────┘  Save    │  • indexes + previews    │  copies       │  \\SHIELD\T7\... │
-                         │  • hands off to Photoshop│ ◀──────────── │  (the library)   │
-                         └──────────────────────────┘   browsing    └──────────────────┘
+ ┌────────────┐ card,    ┌──────────────────────────┐   network     ┌──────────────────┐
+ │  Camera or │ Wi-Fi or │  Each PC: Fujicloud      │ ────────────▶ │  Network drive   │
+ │  phone     │ ───────▶ │  • watches its inboxes   │  checked      │  e.g. \\NAS\Photos │
+ └────────────┘  iCloud  │  • indexes + previews    │  copies       │  (the library    │
+                         │  • hands off to Photoshop│ ◀──────────── │   every PC uses) │
+                         └──────────────────────────┘ browsing, sync└──────────────────┘
 ```
 
 ## What it does
@@ -34,7 +35,7 @@ thousands of images.
   multi-select with Ctrl / Shift click. `Ctrl+Z` undoes ratings, flags, labels and
   favourites. *Delete all rejected…* (or `Del`) moves photos to the Recycle Bin, RAW
   twins and sidecars included. Windows has no Recycle Bin for network drives, so from
-  the Shield they go to a `.fujicloud-trash` folder in the library instead.
+  a network drive they go to a `.fujicloud-trash` folder in the library instead.
 - **People:** turn on *Settings → People* and faces are found and grouped on your PC
   (InsightFace's SCRFD and ArcFace, as Immich uses, downloaded once). Name a group
   under *People → Who's this?*, or a single face in the info panel, and new photos of
@@ -76,8 +77,8 @@ thousands of images.
   written to `.xmp` sidecars so Lightroom and Bridge see them. Existing sidecars are
   edited in place, so develop settings are kept.
 - **Laptops stay in sync:** ratings, picks, labels, favourites and albums travel in the
-  sidecars next to the photos, so every laptop that opens the Shield library sees the
-  same choices. Changes made while the Shield is unreachable are saved once it's back.
+  sidecars next to the photos, so every PC that opens a shared library sees the same
+  choices. Changes made while the network drive is unreachable are saved once it's back.
   So does what the models found (faces, pets, smart search) and the names given: a
   laptop opening photos another has looked at takes its results instead of working
   them out again, and knows who's who.
@@ -96,7 +97,7 @@ thousands of images.
   albums over another's: the file is checked first, and its marks are left as they are.
 - **Camera and phone sync over your network:** new shots that land in an inbox folder
   (the camera's PC AutoSave folder, iCloud for Windows' *iCloud Photos* folder, or any
-  other) are copied to the Shield's SSD, filed as `YYYY/YYYY-MM-DD/`, several files at
+  other) are copied into the library, filed as `YYYY/YYYY-MM-DD/`, several files at
   a time. Every copy is checked against the original. Thumbnails and previews are
   rendered from the local copy *while* it uploads, so a new photo can be browsed the
   moment it arrives. Optionally the inbox file goes to the Recycle Bin once its copy
@@ -105,7 +106,7 @@ thousands of images.
   the library is mirrored there in the background (after imports and every few
   hours), every copy checked. Nothing is ever deleted from the backup, and the sidebar
   shows when it last finished.
-- **When the Shield is off:** the library stays browsable from the thumbnail cache,
+- **When the network drive is off:** the library stays browsable from the thumbnail cache,
   new shots wait on the PC and are copied when it's back, and nothing is removed from
   the library because a share went quiet.
 - **Before and after:** edits are matched to the shot they came from: a PSD, a TIFF, or
@@ -209,20 +210,22 @@ the repo's *Actions* tab, download **Fujicloud-Windows-installer**, and run the
 
 ## Set up your library and camera sync
 
-1. **Share the Shield's SSD.** On the Shield: *Settings → Device Preferences → Storage
-   → Transfer files over local network* → on. From Windows it then appears as
-   `\\SHIELD\<drive name>` (try `\\SHIELD` in Explorer to see the name).
-2. **Add it in Fujicloud.** Paste `\\SHIELD\<drive name>\Photos` (or click
-   *Browse…*) on the welcome screen. Indexing starts immediately; thumbnails build in
+1. **Choose where the library lives.** For one PC, any folder on it. For several PCs
+   sharing one library, a folder on a network drive: turn on file sharing on that
+   device (a NAS, a home server, a router with a USB drive; on an NVIDIA Shield,
+   *Settings → Device Preferences → Storage → Transfer files over local network*) and
+   check you can open it in File Explorer, e.g. `\\NAS\Photos`.
+2. **Add it in Fujicloud.** Paste the folder (or click *Browse…*) on the welcome
+   screen, on every PC that should share it. Indexing starts immediately; thumbnails build in
    the background, and whatever is on screen always goes first.
 3. **Send photos from the camera.** Install FUJIFILM **PC AutoSave**, pair the camera,
    and note the folder it saves into.
-4. **Turn on sync.** In *Settings → Camera and phone sync*, add the PC AutoSave folder
+4. **Turn on sync.** In *Settings → Import and sync*, add the PC AutoSave folder
    (and *iCloud Photos* if iCloud for Windows is installed; Fujicloud offers the ones it
-   finds) under *Inbox folders*, and set *Copy new photos to* to the Shield library
+   finds) under *Inbox folders*, and set *Copy new photos to* to the library
    folder.
 
-**For speed:** put the Shield on Ethernet, keep laptops on 5/6 GHz Wi-Fi, and raise
+**For speed:** put the network drive on Ethernet, keep laptops on 5/6 GHz Wi-Fi, and raise
 *Parallel copies* (4–6 works well over SMB). The first full thumbnail build over the
 network takes a while for a big library; after that, everything comes from the local
 cache.

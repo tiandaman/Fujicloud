@@ -114,7 +114,7 @@ export interface Source {
   path: string;
   label: string;
   count: number;
-  /** Can't be reached right now (the Shield is off); browsing from the cache. */
+  /** Can't be reached right now (a network drive switched off); browsing from the cache. */
   offline?: boolean;
 }
 

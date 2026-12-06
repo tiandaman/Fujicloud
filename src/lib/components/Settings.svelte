@@ -108,8 +108,8 @@
     <section>
       <h3><Icon name="drive" size={16} /> Library <Help {...help.library} /></h3>
       <p class="hint">
-        Folders Fujicloud keeps indexed. For the SSD on your NVIDIA Shield, turn on <em>Settings → Device Preferences → Storage →
-        Transfer files over local network</em> on the Shield, then add it as <code>\\SHIELD\&lt;drive name&gt;</code>.
+        Folders Fujicloud keeps indexed: on this PC, or on a network drive several PCs share (a NAS, a home server, a router with a USB
+        drive). For a network drive, turn on file sharing on that device, then add its folder, e.g. <code>\\NAS\Photos</code>.
       </p>
       <ul class="sources">
         {#each store.sources as s (s.id)}
@@ -128,7 +128,7 @@
         {/each}
       </ul>
       <div class="inline">
-        <input class="field grow" placeholder="\\SHIELD\Samsung_T7\Photos" bind:value={newSource} onkeydown={(e) => e.key === 'Enter' && addSource()} />
+        <input class="field grow" placeholder="\\NAS\Photos or D:\Photos" bind:value={newSource} onkeydown={(e) => e.key === 'Enter' && addSource()} />
         <button class="btn" onclick={addSource} disabled={!newSource.trim()}>Add path</button>
         <button class="btn" onclick={async () => { const p = await api.pickFolder('Add a photo folder'); if (p) store.addSource(p); }}>Browse…</button>
       </div>
@@ -138,15 +138,15 @@
       <h3><Icon name="sync" size={16} /> Import and sync</h3>
       <p class="hint">
         Name the folders new photos arrive in: one you copy the camera's card into, the camera's Wi-Fi folder (FUJIFILM <em>PC AutoSave</em>),
-        or <em>iCloud for Windows</em>. Fujicloud watches them and copies each new photo into your library (on the Shield, say), organised
+        or <em>iCloud for Windows</em>. Fujicloud watches them and copies each new photo into your library (on a network drive, say), organised
         by date, checking every copy against the original, then analyses it.
       </p>
       <div class="flow">
-        <div class="node"><Icon name="camera" size={18} /><span>Camera · iPhone</span></div>
+        <div class="node"><Icon name="camera" size={18} /><span>Camera · phone</span></div>
         <span class="arrow">card · Wi-Fi</span>
         <div class="node"><Icon name="folder" size={18} /><span>Inboxes</span></div>
         <span class="arrow">LAN</span>
-        <div class="node"><Icon name="drive" size={18} /><span>Shield SSD</span></div>
+        <div class="node"><Icon name="drive" size={18} /><span>Library</span></div>
       </div>
       <div class="row top">
         <span>Inbox folders <Help {...help.inboxes} /></span>
@@ -189,7 +189,7 @@
       <label class="row">
         <span>Copy new photos to <Help {...help.importTo} /></span>
         <div class="inline grow">
-          <input class="field grow" placeholder="\\SHIELD\Samsung_T7\Photos" bind:value={draft.importTo} />
+          <input class="field grow" placeholder="\\NAS\Photos" bind:value={draft.importTo} />
           <button class="btn" onclick={() => pick('importTo', 'Library folder for new photos')}>Browse…</button>
         </div>
       </label>
@@ -217,9 +217,9 @@
     <section>
       <h3><Icon name="backup" size={16} /> Backup</h3>
       <p class="hint">
-        The <strong>library</strong> is the copy every PC works on and syncs through (on the Shield). The <strong>backup</strong> is a second,
+        The <strong>library</strong> is the copy every PC works on and syncs through. The <strong>backup</strong> is a second,
         separate folder nobody works in: new and changed photos and sidecars are copied into it and checked, and nothing is ever deleted
-        from it, so a photo deleted or spoiled in the library is still there. It can be on the Shield too, beside the library.
+        from it, so a photo deleted or spoiled in the library is still there. It can be on the same network drive too, beside the library.
       </p>
       <label class="row">
         <span>Back up to <Help {...help.backup} /></span>
@@ -231,12 +231,12 @@
       {#if [draft.importTo, ...store.sources.map((s) => s.path)].some((lib) => inside(draft.backupTo, lib))}
         <p class="warn">
           <Icon name="offline" size={14} /> That folder is inside the library, so the backup would show up in it as copies of every photo. Put it
-          beside the library instead, e.g. <span class="mono">\\SHIELD\Samsung_T7\Fujicloud Backup</span> next to <span class="mono">\\SHIELD\Samsung_T7\Photos</span>.
+          beside the library instead, e.g. <span class="mono">\\NAS\Fujicloud Backup</span> next to <span class="mono">\\NAS\Photos</span>.
         </p>
       {:else if sameDrive(draft.backupTo, [draft.importTo, ...store.sources.map((s) => s.path)])}
         <p class="hint">
           <Icon name="info" size={14} /> This is on the same drive as the library. It keeps every photo even if it's deleted, edited or damaged
-          in the library, but not if the drive itself fails: for that, a second drive (another one on the Shield, or this PC's own disk) is
+          in the library, but not if the drive itself fails: for that, a second drive (another one in the network drive, or this PC's own disk) is
           safer. Turn the backup on on one PC only; it backs up the whole library for all of them.
         </p>
       {/if}
