@@ -49,6 +49,23 @@
     if (ok) store.resolveReview([], [], false, true);
   }
 
+  // Pictures with no preview: deleted before one was made.
+  let broken = $state<Record<number, boolean>>({});
+
+  const busy = $derived(store.reviewProgress);
+  const busyText = $derived(
+    !busy
+      ? ''
+      : busy.step === 'checking'
+        ? 'Looking in the library folder’s trash for what can be put back…'
+        : 'Making the changes…',
+  );
+  const busyShare = $derived(busy && busy.total ? Math.min(1, busy.done / busy.total) : 0);
+
+  function reveal(c: SyncChange) {
+    api.reveal(c.id).catch((e) => store.toast(String(e), 'error'));
+  }
+
   function close() {
     store.reviewOpen = false;
   }
@@ -83,6 +100,16 @@
   }}
 />
 
+{#snippet thumb(c: SyncChange)}
+  {#if broken[c.id]}
+    <span class="nothumb" title="No preview: the file was deleted before one was made">
+      <Icon name="photos" size={18} />
+    </span>
+  {:else}
+    <img src={api.thumbUrlById(c.id)} alt="" loading="lazy" onerror={() => (broken[c.id] = true)} />
+  {/if}
+{/snippet}
+
 <div class="scrim" role="presentation" onclick={close}></div>
 <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="review-title">
   <header>
@@ -91,7 +118,14 @@
       Another PC (or Lightroom) changed {plural(total, 'photo')} in the library. Nothing here has changed yet: choose what to take.
       Kept photos stay as they are on this PC.
     </p>
-    <div class="all">
+    {#if busy}
+      <div class="busy" role="status" aria-live="polite">
+        <span>{busyText}</span>
+        <span class="faint">{busy.total ? `${busy.done.toLocaleString()} of ${busy.total.toLocaleString()}` : ''}</span>
+        <div class="bar" class:unknown={!busy.total}><i style:width="{busyShare * 100}%"></i></div>
+      </div>
+    {/if}
+    <div class="all" class:hidden={!!busy}>
       <button class="btn" onclick={takeEverything}>Take all {total.toLocaleString()}…</button>
       <button class="btn" onclick={keepEverything}>Keep all {total.toLocaleString()} as they are…</button>
       {#if more > 0}
@@ -105,15 +139,17 @@
       <h3>Deleted from the library folder · {deleted.length}</h3>
       {#each deleted as c (c.id)}
         <div class="row" class:kept={kept(c)}>
-          <img src={api.thumbUrlById(c.id)} alt="" loading="lazy" />
-          <div class="what">
+          <button class="open" title={c.removed ? 'Show where it was in File Explorer' : 'Show in File Explorer'} onclick={() => reveal(c)}>
+            {@render thumb(c)}
+            <div class="what">
             <strong class="truncate">{c.name}</strong>
             <span class="faint truncate">{where(c)}{who(c) ? ` · by ${who(c)}` : ''}</span>
             <span class="chips">
               <span class="chip remove">Deleted</span>
               {#if !c.restorable}<span class="chip note" title="It isn't in the library folder's .fujicloud-trash, so it was deleted for good">Can't be put back</span>{/if}
             </span>
-          </div>
+            </div>
+          </button>
           {#if gone(c)}
             <span class="gone faint" title="The file isn't in the library folder's .fujicloud-trash: it was deleted for good, so Done takes it out of this library">Taken out of the library</span>
           {:else}
@@ -132,8 +168,9 @@
       <h3>Changed on another PC · {changed.length}</h3>
       {#each changed as c (c.id)}
         <div class="row" class:kept={kept(c)}>
-          <img src={api.thumbUrlById(c.id)} alt="" loading="lazy" />
-          <div class="what">
+          <button class="open" title={c.removed ? 'Show where it was in File Explorer' : 'Show in File Explorer'} onclick={() => reveal(c)}>
+            {@render thumb(c)}
+            <div class="what">
             <strong class="truncate">{c.name}{c.twins.length ? (c.kind === 'raf' || c.kind === 'dng' ? ' + JPEG' : ' + RAW') : ''}</strong>
             <span class="faint truncate">{where(c)}{who(c) ? ` · by ${who(c)}` : ''}</span>
             <span class="chips">
@@ -141,7 +178,8 @@
                 <span class="chip {d.tone ?? ''}">{d.text}</span>
               {/each}
             </span>
-          </div>
+            </div>
+          </button>
           <div class="seg" role="radiogroup" aria-label="Change to {c.name}">
             <button role="radio" aria-checked={!kept(c)} class:on={!kept(c)} onclick={() => (keep[c.id] = false)}>Take</button>
             <button role="radio" aria-checked={kept(c)} class:on={kept(c)} onclick={() => (keep[c.id] = true)}>Keep mine</button>
@@ -154,7 +192,7 @@
   <footer>
     <span class="faint">{changes.length - keptCount} to take · {keptCount} to keep</span>
     <button class="btn subtle" onclick={close}>Later</button>
-    <button class="btn primary" onclick={done}>Done</button>
+    <button class="btn primary" disabled={!!busy} onclick={done}>{busy ? 'Working…' : 'Done'}</button>
   </footer>
 </div>
 
@@ -250,6 +288,73 @@
   }
   .row:hover {
     background: rgba(255, 255, 255, 0.035);
+  }
+  .open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .open:hover strong {
+    text-decoration: underline;
+  }
+  .open:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  .nothumb {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 48px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-3);
+  }
+  .busy {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 12px;
+    font-size: 12.5px;
+  }
+  .bar {
+    grid-column: 1 / -1;
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+    transition: width 150ms linear;
+  }
+  .bar.unknown i {
+    width: 30% !important;
+    animation: slide 1.1s ease-in-out infinite;
+  }
+  @keyframes slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(340%);
+    }
+  }
+  .hidden {
+    display: none;
   }
   .row img {
     flex: none;

@@ -989,7 +989,19 @@ mod tests {
         std::fs::remove_file(dir.path().join("DSCF0001.RAF")).unwrap();
         std::fs::remove_file(dir.path().join("DSCF0001.JPG")).unwrap();
         assert_eq!(rescan(&b).held, 3);
-        let done = b.keep_all_held().unwrap();
+        let steps = std::sync::Mutex::new(Vec::new());
+        let done = b
+            .keep_all_held_with(&|step, n, total| steps.lock().unwrap().push((step, n, total)))
+            .unwrap();
+        // It says what it's doing, and ends with everything done.
+        let steps = steps.into_inner().unwrap();
+        use crate::review::Step;
+        assert_eq!(steps.first().map(|s| s.0), Some(Step::Checking));
+        assert!(steps.contains(&(Step::Checking, 3, 3)), "{steps:?}");
+        assert_eq!(
+            steps.last().map(|s| (s.0, s.1 == s.2)),
+            Some((Step::Applying, true))
+        );
         assert_eq!(
             (done.restored, done.applied, done.failed.len()),
             (1, 2, 0),

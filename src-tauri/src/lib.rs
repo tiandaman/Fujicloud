@@ -1151,11 +1151,36 @@ fn complete_copy(state: &AppState, id: i64, path: &Path) -> Option<PathBuf> {
         .map(|(other, _)| other)
 }
 
-#[tauri::command]
+// Off the window's thread: a deleted photo is looked for over the network.
+#[tauri::command(async)]
 fn reveal(state: Shared, id: i64) -> CmdResult<()> {
     let detail = state.lib.photo(id).map_err(err)?;
-    reachable(&state, Path::new(&detail.path))?;
-    tauri_plugin_opener::reveal_item_in_dir(&detail.path).map_err(err)
+    let path = PathBuf::from(&detail.path);
+    reachable(&state, &path)?;
+    if path.exists() {
+        return tauri_plugin_opener::reveal_item_in_dir(&path).map_err(err);
+    }
+    // Deleted: its copy in the library folder's trash, if there is one…
+    let root = state
+        .lib
+        .sources()
+        .map_err(err)?
+        .into_iter()
+        .map(|s| PathBuf::from(s.path))
+        .find(|root| path.starts_with(root));
+    if let Some(copy) = root
+        .as_ref()
+        .and_then(|root| fuji_core::discard::find_in_trash(root, &path, None))
+    {
+        return tauri_plugin_opener::reveal_item_in_dir(&copy).map_err(err);
+    }
+    // …else the folder it was in (or the nearest one still there).
+    let folder = path
+        .ancestors()
+        .skip(1)
+        .find(|d| d.is_dir())
+        .ok_or("Its folder is gone too.")?;
+    tauri_plugin_opener::open_path(folder, None::<&str>).map_err(err)
 }
 
 #[tauri::command]
@@ -1919,6 +1944,13 @@ fn sync_review(state: Shared) -> CmdResult<SyncReview> {
 /// and rejects those in `reject`: a rejected
 /// change keeps this PC's marks, a rejected deletion puts the file back
 /// from the library folder's trash.
+#[derive(Clone, Serialize)]
+struct ReviewProgress {
+    step: fuji_core::review::Step,
+    done: usize,
+    total: usize,
+}
+
 #[tauri::command]
 async fn resolve_sync_review(
     app: AppHandle,
@@ -1929,11 +1961,27 @@ async fn resolve_sync_review(
     keep_everything: Option<bool>,
 ) -> CmdResult<fuji_core::review::Resolved> {
     let state = state.inner().clone();
+    let window = app.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
+        use fuji_core::review::Step;
+        let start = std::time::Instant::now();
+        // The window shows a bar: a few hundred photos on a network share
+        // take a while to look for in its trash.
+        let last = Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        let progress = |step: Step, done: usize, total: usize| {
+            let mut last = last.lock();
+            if done == total || last.elapsed() > std::time::Duration::from_millis(100) {
+                *last = std::time::Instant::now();
+                let _ = window.emit("review-progress", ReviewProgress { step, done, total });
+            }
+        };
         // "Keep all as they are", the ones not shown too.
         if keep_everything == Some(true) {
-            let done = state.lib.keep_all_held().map_err(err)?;
-            log::info!("changes from other PCs, all kept: {done:?}");
+            let done = state.lib.keep_all_held_with(&progress).map_err(err)?;
+            log::info!(
+                "changes from other PCs, all kept in {:.1} s: {done:?}",
+                start.elapsed().as_secs_f32()
+            );
             return CmdResult::Ok(done);
         }
         // "Take all", the ones not shown too.
@@ -1942,8 +1990,14 @@ async fn resolve_sync_review(
         } else {
             apply
         };
-        let done = state.lib.resolve_held(&apply, &reject).map_err(err)?;
-        log::info!("changes from other PCs: {done:?}");
+        let done = state
+            .lib
+            .resolve_held_with(&apply, &reject, &progress)
+            .map_err(err)?;
+        log::info!(
+            "changes from other PCs in {:.1} s: {done:?}",
+            start.elapsed().as_secs_f32()
+        );
         CmdResult::Ok(done)
     })
     .await

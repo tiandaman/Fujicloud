@@ -707,6 +707,14 @@ export function mockApi(): Api {
         apply = review.filter((c) => c.removed && !c.restorable).map((c) => c.id);
         reject = review.filter((c) => !(c.removed && !c.restorable)).map((c) => c.id);
       }
+      // Takes a moment, as over a network share, saying how far it's got.
+      const n = apply.length + reject.length;
+      for (const [step, steps] of [['checking', keepEverything ? 12 : 0], ['applying', 8]] as const) {
+        for (let i = 0; i <= steps; i++) {
+          emit('review-progress', { step, done: Math.round((i / steps) * n), total: n });
+          await delay(150);
+        }
+      }
       const done: SyncResolved = { applied: 0, kept: 0, restored: 0, failed: [] };
       for (const c of review.filter((c) => apply.includes(c.id) || reject.includes(c.id))) {
         const take = apply.includes(c.id);

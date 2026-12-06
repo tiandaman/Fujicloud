@@ -148,6 +148,8 @@ class Store {
   /** How many are waiting in all (`review` is the first few hundred). */
   reviewTotal = $state(0);
   reviewOpen = $state(false);
+  /** While changes from other PCs are being made: how far it has got. */
+  reviewProgress = $state<{ step: 'checking' | 'applying'; done: number; total: number } | null>(null);
   /** "Merge with…": who to merge `id` into. */
   /** Merging a person into another, or with `photos`, moving those photos to someone. */
   mergePicker = $state.raw<{ x: number; y: number; id: number; photos?: number[] } | null>(null);
@@ -617,6 +619,9 @@ class Store {
       }
     });
     await api.listen<number>('pets-learned', (n) => this.toast(`Learned from your names: ${plural(n, 'pet photo')} sorted again`));
+    await api.listen<{ step: 'checking' | 'applying'; done: number; total: number }>('review-progress', (p) => {
+      if (this.reviewProgress) this.reviewProgress = p;
+    });
     await api.listen<number>('sync-review', async () => {
       const before = this.reviewTotal;
       await this.loadReview();
@@ -1316,6 +1321,8 @@ class Store {
 
   /** Applies the changes in `apply` and rejects those in `reject`. */
   async resolveReview(apply: number[], reject: number[], everything = false, keepEverything = false) {
+    if (this.reviewProgress) return;
+    this.reviewProgress = { step: keepEverything ? 'checking' : 'applying', done: 0, total: everything || keepEverything ? this.reviewTotal : apply.length + reject.length };
     try {
       const done = await api.resolveSyncReview(apply, reject, everything, keepEverything);
       await this.loadReview();
@@ -1334,6 +1341,8 @@ class Store {
       }
     } catch (e) {
       this.toast(String(e), 'error');
+    } finally {
+      this.reviewProgress = null;
     }
   }
 

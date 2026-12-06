@@ -7,7 +7,7 @@
 //! rejected: a rejected change keeps this PC's marks, and a rejected
 //! deletion brings the file back from the library folder's trash.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, params};
@@ -142,6 +142,18 @@ pub struct Change {
     /// this change: decided along with it.
     pub twins: Vec<i64>,
 }
+
+/// What resolving held changes is doing: looking in the library folder's
+/// trash for what can be put back, then making the changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
+    Checking,
+    Applying,
+}
+
+/// Told how far resolving has got: the step, done so far, and in all.
+pub type Progress<'a> = &'a (dyn Fn(Step, usize, usize) + Sync);
 
 /// What resolving a set of changes did.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -398,12 +410,18 @@ impl Library {
         let total = kept.len();
         kept.truncate(limit);
         let roots = self.roots()?;
+        let removed: Vec<i64> = kept
+            .iter()
+            .filter(|(c, _)| c.removed)
+            .map(|(c, _)| c.id)
+            .collect();
+        let restorable = self.in_trash(&removed, &roots, &|_, _, _| {})?;
         let mut out = Vec::with_capacity(kept.len());
         let mut log = HashMap::new();
         for (mut change, (theirs, base)) in kept {
             change.before = self.marks(change.id)?;
             if change.removed {
-                change.restorable = self.trashed_copy(change.id, &roots)?.is_some();
+                change.restorable = restorable.contains(&change.id);
                 // Who deleted it, if this app did.
                 if let Ok(info) = self.file_info(change.id)
                     && let Some((_, root)) = roots.iter().find(|(s, _)| *s == info.source_id)
@@ -432,26 +450,51 @@ impl Library {
     /// it's taken out of the library rather than left as a photo that can't
     /// be shown.
     pub fn keep_all_held(&self) -> Result<Resolved, Error> {
+        self.keep_all_held_with(&|_, _, _| {})
+    }
+
+    /// [`Self::keep_all_held`], saying how far it has got.
+    pub fn keep_all_held_with(&self, progress: Progress) -> Result<Resolved, Error> {
         let roots = self.roots()?;
-        let (mut gone, mut keep) = (Vec::new(), Vec::new());
-        for id in self.held_ids()? {
-            if self.held_removed(id)? && self.trashed_copy(id, &roots)?.is_none() {
-                gone.push(id);
-            } else {
-                keep.push(id);
-            }
-        }
-        self.resolve_held(&gone, &keep)
+        let held = self.held_ids()?;
+        let removed: Vec<i64> = held
+            .iter()
+            .copied()
+            .filter(|&id| self.held_removed(id).unwrap_or(false))
+            .collect();
+        let restorable = self.in_trash(&removed, &roots, progress)?;
+        let (gone, keep): (Vec<i64>, Vec<i64>) = held
+            .into_iter()
+            .partition(|id| removed.contains(id) && !restorable.contains(id));
+        self.resolve_held_with(&gone, &keep, progress)
     }
 
     /// Applies these held changes (`apply`) and rejects those (`reject`).
     pub fn resolve_held(&self, apply: &[i64], reject: &[i64]) -> Result<Resolved, Error> {
+        self.resolve_held_with(apply, reject, &|_, _, _| {})
+    }
+
+    /// [`Self::resolve_held`], saying how far it has got.
+    pub fn resolve_held_with(
+        &self,
+        apply: &[i64],
+        reject: &[i64],
+        progress: Progress,
+    ) -> Result<Resolved, Error> {
         let mut done = Resolved::default();
         let roots = self.roots()?;
+        let accept: HashSet<i64> = apply.iter().copied().collect();
+        let total = apply.len() + reject.len();
+        // Photos deleted for good, taken out together at the end (one
+        // write rather than one each).
+        let mut remove = Vec::new();
         // Deletions turned down first: a RAW put back then shares in a
         // change taken for its JPEG.
-        for &id in reject.iter().chain(apply) {
-            let accepted = apply.contains(&id);
+        for (n, &id) in reject.iter().chain(apply).enumerate() {
+            if n.is_multiple_of(10) {
+                progress(Step::Applying, n, total);
+            }
+            let accepted = accept.contains(&id);
             let held = {
                 let conn = self.conn.lock();
                 conn.query_row(
@@ -481,7 +524,7 @@ impl Library {
             };
             match (removed, accepted) {
                 (true, true) => {
-                    self.remove_photos(&[id])?;
+                    remove.push(id);
                     done.applied += 1;
                     continue;
                 }
@@ -548,7 +591,57 @@ impl Library {
             let conn = self.conn.lock();
             conn.execute("DELETE FROM sync_review WHERE photo_id = ?1", [id])?;
         }
+        self.remove_photos(&remove)?;
+        progress(Step::Applying, total, total);
         Ok(done)
+    }
+
+    /// Which of these deleted photos are in their library folder's trash,
+    /// so can be put back. Each look is a round trip to the share: a folder
+    /// with nothing in the trash rules out all its photos with one look, and
+    /// the rest are looked up several at a time.
+    fn in_trash(
+        &self,
+        ids: &[i64],
+        roots: &[(i64, PathBuf)],
+        progress: Progress,
+    ) -> Result<HashSet<i64>, Error> {
+        use rayon::prelude::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let total = ids.len();
+        progress(Step::Checking, 0, total);
+        let files: Vec<(i64, &Path, PathBuf, u64, PathBuf)> = ids
+            .iter()
+            .filter_map(|&id| {
+                let info = self.file_info(id).ok()?;
+                let (_, root) = roots.iter().find(|(s, _)| *s == info.source_id)?;
+                let folder = crate::discard::trash_dir(root)
+                    .join(info.path.parent()?.strip_prefix(root).ok()?);
+                Some((id, root.as_path(), info.path, info.size, folder))
+            })
+            .collect();
+        let folders: HashSet<&PathBuf> = files.iter().map(|f| &f.4).collect();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(8)
+            .build()
+            .map_err(|e| Error::Model(e.to_string()))?;
+        let looked = AtomicUsize::new(total - files.len());
+        Ok(pool.install(|| {
+            let present: HashSet<&PathBuf> =
+                folders.into_par_iter().filter(|f| f.is_dir()).collect();
+            files
+                .par_iter()
+                .filter_map(|(id, root, path, size, folder)| {
+                    let found = present.contains(folder)
+                        && crate::discard::find_in_trash(root, path, Some(*size)).is_some();
+                    let n = looked.fetch_add(1, Ordering::Relaxed) + 1;
+                    if n.is_multiple_of(10) || n == total {
+                        progress(Step::Checking, n, total);
+                    }
+                    found.then_some(*id)
+                })
+                .collect()
+        }))
     }
 
     fn held_removed(&self, id: i64) -> Result<bool, Error> {
@@ -572,18 +665,6 @@ impl Library {
     }
 
     /// Where a deleted photo's file is in its library folder's trash.
-    fn trashed_copy(&self, id: i64, roots: &[(i64, PathBuf)]) -> Result<Option<PathBuf>, Error> {
-        let info = self.file_info(id)?;
-        let Some((_, root)) = roots.iter().find(|(s, _)| *s == info.source_id) else {
-            return Ok(None);
-        };
-        Ok(crate::discard::find_in_trash(
-            root,
-            &info.path,
-            Some(info.size),
-        ))
-    }
-
     /// Puts a deleted photo's file (and its sidecar) back from the trash.
     fn restore(&self, id: i64, roots: &[(i64, PathBuf)]) -> Result<bool, Error> {
         let info = self.file_info(id)?;
