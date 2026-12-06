@@ -20,7 +20,7 @@ export const help = {
     example: 'The card\'s 300 photos are copied to the library, then the 300 in C:\\Camera import go to the Recycle Bin.',
   },
   importTo: {
-    text: 'The library folder new photos are copied into. If several PCs share a library on a network drive, use that folder so every PC gets them.',
+    text: 'Which library folder new photos from the inboxes are copied into. With a library on a network drive, pick that folder so every PC gets them.',
     example: '\\\\NAS\\Photos, or D:\\Photos for a library on this PC only.',
   },
   parallel: {

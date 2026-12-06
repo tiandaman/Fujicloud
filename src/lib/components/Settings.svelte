@@ -162,8 +162,9 @@
     <section>
       <h3><Icon name="drive" size={16} /> Library <Help {...help.library} /></h3>
       <p class="hint">
-        Folders Fujicloud keeps indexed: on this PC, or on a network drive several PCs share (a NAS, a home server, a router with a USB
-        drive). For a network drive, turn on file sharing on that device, then add its folder, e.g. <code>\\NAS\Photos</code>.
+        Where your photos are kept for good. Usually just one folder on a network drive (a NAS, a home server, a router with a USB drive)
+        that every PC adds, e.g. <code>\\NAS\Photos</code>; or a folder on this PC. Folders new photos first land in (Camera Roll,
+        iCloud Photos, a card import) belong under <strong>New photos</strong> below, not here.
       </p>
       <ul class="sources">
         {#each store.sources as s (s.id)}
@@ -173,6 +174,9 @@
               <strong>{s.label}</strong>
               <span class="mono faint truncate">{s.path}</span>
               {#if s.offline}<small class="warn">Can't be reached right now. Photos browse from the cache until it's back.</small>{/if}
+              {#if draft.inboxes.some((i) => inside(i.path, s.path) || inside(s.path, i.path))}
+                <small class="warn">Also an inbox below, so its photos show twice once they're copied. Remove it here: it stays an inbox, and its files aren't touched.</small>
+              {/if}
             </div>
             <span class="faint tabular">{formatCount(s.count)} files</span>
             <button class="icon-btn" title="Remove from library (files are not touched)" onclick={() => store.removeSource(s.id)}>
@@ -189,11 +193,11 @@
     </section>
 
     <section>
-      <h3><Icon name="sync" size={16} /> Import and sync</h3>
+      <h3><Icon name="sync" size={16} /> New photos</h3>
       <p class="hint">
-        Name the folders new photos arrive in: one you copy the camera's card into, the camera's Wi-Fi folder (FUJIFILM <em>PC AutoSave</em>),
-        or <em>iCloud for Windows</em>. Fujicloud watches them and copies each new photo into your library (on a network drive, say), organised
-        by date, checking every copy against the original, then analyses it.
+        <strong>Inboxes</strong> are folders on this PC where new photos first land: one you copy the camera's card into, the camera's Wi-Fi
+        folder (FUJIFILM <em>PC AutoSave</em>), or <em>iCloud for Windows</em>. Fujicloud watches them and copies each new photo into the
+        library folder you pick below, sorted by date and checked against the original.
       </p>
       <div class="flow">
         <div class="node"><Icon name="camera" size={18} /><span>Camera · phone</span></div>
@@ -213,7 +217,11 @@
                 <span class="truncate" title={inbox.path}>{folderName(inbox.path)}</span>
                 <small class="mono faint truncate">{inbox.path}</small>
                 {#if draft.importTo && store.sources.some((s) => inside(inbox.path, s.path)) && !inside(inbox.path, draft.importTo)}
-                  <small class="warn">Also a library folder above, so its photos show twice once copied. Remove it from Library (its files stay).</small>
+                  {@const lib = store.sources.find((s) => inside(inbox.path, s.path))}
+                  <small class="warn">
+                    Also a library folder, so its photos show twice once copied.
+                    {#if lib}<button class="linkish" onclick={(e) => { e.preventDefault(); store.removeSource(lib.id); }}>Remove it from the library</button> (its files stay).{/if}
+                  </small>
                 {/if}
               </div>
               <label
@@ -246,8 +254,16 @@
       <label class="row">
         <span>Copy new photos to <Help {...help.importTo} /></span>
         <div class="inline grow">
-          <input class="field grow" placeholder="\\NAS\Photos" bind:value={draft.importTo} />
-          <button class="btn" onclick={() => pick('importTo', 'Library folder for new photos')}>Browse…</button>
+          <select class="field grow" bind:value={draft.importTo}>
+            {#if !draft.importTo}<option value="">Choose a library folder…</option>{/if}
+            {#each store.sources as s (s.id)}
+              <option value={s.path}>{s.label} · {s.path}</option>
+            {/each}
+            {#if draft.importTo && !store.sources.some((s) => s.path.toLowerCase() === draft.importTo?.toLowerCase())}
+              <option value={draft.importTo}>{draft.importTo}</option>
+            {/if}
+          </select>
+          <button class="btn" onclick={() => pick('importTo', 'Library folder for new photos')}>Other…</button>
         </div>
       </label>
       <label class="row">
@@ -885,6 +901,15 @@
   }
   .row.top > span:first-child {
     padding-top: 8px;
+  }
+  .linkish {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .inboxes {
     gap: 8px;
