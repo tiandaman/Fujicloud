@@ -107,7 +107,8 @@ pub fn is_network(path: &Path) -> bool {
             .collect();
         // SAFETY: a NUL-terminated wide string that lives through the call.
         let kind = unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) };
-        kind == windows_sys::Win32::Storage::FileSystem::DRIVE_REMOTE
+        // DRIVE_REMOTE: a drive letter mapped to a share.
+        kind == 4
     }
     #[cfg(not(windows))]
     {
