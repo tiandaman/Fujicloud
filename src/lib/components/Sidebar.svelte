@@ -440,12 +440,12 @@
     <button class="sync" class:on={store.sync?.active} onclick={() => (store.settingsOpen = true)}>
       <span class="sync-ico" class:pulse={syncing} class:waiting={waiting && !syncing}><Icon name={waiting && !syncing ? 'offline' : 'wifi'} size={15} /></span>
       <div class="grow">
-        <strong>{store.sync?.active ? (syncing ? 'Importing new photos' : waiting ? 'Waiting for the library' : 'Sync on') : 'Sync off'}</strong>
+        <strong>{store.sync?.active ? (syncing ? 'Importing new photos' : waiting ? 'Waiting for the library' : 'Importing on') : 'Importing off'}</strong>
         <span class="faint truncate">
           {#if syncing}{store.sync?.done ?? 0} of {store.sync?.total ?? 0} copied to library
           {:else if waiting}{waiting} photo{waiting === 1 ? '' : 's'} queued
           {:else if store.sync?.active}Watching for new shots
-          {:else}Set up in Settings{/if}
+          {:else}No inbox folders to watch{/if}
         </span>
       </div>
       <Icon name="gear" size={15} />
