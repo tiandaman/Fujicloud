@@ -29,7 +29,13 @@ pub struct Reach {
     lost_at: parking_lot::Mutex<std::collections::HashMap<i64, std::time::Instant>>,
     /// When a slow answer was last written to the log, per source.
     slow_logged: parking_lot::Mutex<std::collections::HashMap<i64, std::time::Instant>>,
+    /// Checks in a row each source didn't answer.
+    misses: parking_lot::Mutex<std::collections::HashMap<i64, u32>>,
 }
+
+/// Checks in a row a source must miss before it's taken for offline: a
+/// busy drive (a big delete or copy under way) can miss one.
+const MISSES: u32 = 2;
 
 /// An answer slower than this is worth a line in the log: the Shield
 /// waking its drive, a weak Wi-Fi link, a share Windows had to look up.
@@ -69,6 +75,19 @@ impl Reach {
             .read()
             .iter()
             .any(|(_, root)| path.starts_with(root))
+    }
+
+    /// Counts one check of a source: whether it now counts as reachable
+    /// (a single miss from one that was answering is let pass).
+    fn answered(&self, id: i64, ok: bool) -> bool {
+        let mut misses = self.misses.lock();
+        if ok {
+            misses.remove(&id);
+            return true;
+        }
+        let n = misses.entry(id).or_default();
+        *n += 1;
+        *n < MISSES && !self.is_offline(id)
     }
 
     /// Records whether a source answered; true if that changed anything.
@@ -164,8 +183,16 @@ pub fn probe(dir: &Path) -> (bool, Duration, Option<String>) {
 /// Checks one source now, telling the window if it went off- or online.
 /// Returns whether it can be reached.
 pub fn check(app: &AppHandle, state: &AppState, id: i64, root: &Path) -> bool {
-    let (ok, took, why) = probe(root);
+    let (answered, took, why) = probe(root);
     let reach = &state.reach;
+    let ok = reach.answered(id, answered);
+    if !answered && ok {
+        log::info!(
+            "network: {} didn't answer once ({}); checking again before calling it unreachable",
+            root.display(),
+            why.as_deref().unwrap_or("no reason given")
+        );
+    }
     if reach.set(id, root, ok) {
         if ok {
             let away = reach.lost_at.lock().remove(&id);
@@ -265,6 +292,20 @@ mod tests {
         assert!(reach.set(1, root, true));
         assert!(!reach.is_offline(1));
         assert!(!reach.covers(Path::new("/shield/photos/2026/DSCF0001.JPG")));
+    }
+
+    /// One missed check from a busy drive doesn't take it offline; two in
+    /// a row do, and once offline, the next miss keeps it so.
+    #[test]
+    fn one_missed_check_is_let_pass() {
+        let reach = Reach::default();
+        assert!(reach.answered(1, false));
+        assert!(reach.answered(1, true));
+        assert!(reach.answered(1, false));
+        assert!(!reach.answered(1, false));
+        reach.set(1, Path::new("/shield"), false);
+        assert!(!reach.answered(1, false));
+        assert!(reach.answered(1, true));
     }
 
     #[test]
