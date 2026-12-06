@@ -334,6 +334,28 @@ fn pass(app: &AppHandle, state: &AppState) {
     backup.update(app, state, |s| {
         (s.running, s.done, s.total, s.error) = (true, 0, 0, None);
     });
+    // A backup folder that is a library folder, or inside one, would copy
+    // every other library into the library: refused outright.
+    if let Some(library) = state
+        .lib
+        .sources()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|s| dest.starts_with(Path::new(&s.path)))
+    {
+        let why = format!(
+            "The backup folder {} is inside the library folder {}: backing up there would copy every photo into the library again. Choose a folder beside it in Settings.",
+            dest.display(),
+            library.path
+        );
+        log::warn!("backup: {why}");
+        backup.update(app, state, |s| (s.running, s.error) = (false, Some(why)));
+        backup.save();
+        return;
+    }
+    if let Err(e) = backup::mark(&dest) {
+        log::warn!("backup: couldn't mark {} as a backup: {e}", dest.display());
+    }
     let mut jobs = Vec::new();
     let mut problems = Vec::new();
     for source in state.lib.sources().unwrap_or_default() {

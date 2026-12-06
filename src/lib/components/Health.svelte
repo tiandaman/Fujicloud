@@ -280,7 +280,7 @@
             <li title={e.text}>
               <span class="dot {e.problem ? 'bad' : 'warn'}"></span>
               <span class="faint when">{logTime(e.at)}</span>
-              <span class="said">{tidy(e.text)}</span>
+              <span class="said">{tidy(e.text)}{#if (e.times ?? 1) > 1}<span class="times" title="The same problem with other files"> ×{formatCount(e.times!)}</span>{/if}</span>
             </li>
           {/each}
         </ul>
@@ -481,6 +481,15 @@
   .when {
     flex: none;
     width: 86px;
+  }
+  .times {
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-2);
+    font-size: 11px;
+    white-space: nowrap;
   }
   .said {
     flex: 1;

@@ -16,6 +16,16 @@ pub enum Target {
 
 /// Decides where `src` belongs in the library without copying anything.
 pub fn target(src: &Path, library: &Path) -> Result<Target, Error> {
+    target_avoiding(src, library, &|_| false)
+}
+
+/// Like [`target`], also passing over names `in_use` says another copy under
+/// way is about to use, so two copies at once never share one.
+pub fn target_avoiding(
+    src: &Path,
+    library: &Path,
+    in_use: &dyn Fn(&Path) -> bool,
+) -> Result<Target, Error> {
     let kind = Kind::from_path(src)
         .ok_or_else(|| Error::Decode(format!("not a photo: {}", src.display())))?;
     let md = fs::metadata(src)?;
@@ -48,6 +58,10 @@ pub fn target(src: &Path, library: &Path) -> Result<Target, Error> {
         .to_string_lossy();
     let mut dest = dir.join(name);
     let mut n = 1;
+    while in_use(&dest) {
+        dest = dir.join(format!("{stem}_{n}.{ext}"));
+        n += 1;
+    }
     while let Ok(existing) = fs::metadata(&dest) {
         // The same photo only if it's the same bytes: uncompressed RAFs
         // from one camera are all exactly the same size, so a second card
@@ -58,6 +72,10 @@ pub fn target(src: &Path, library: &Path) -> Result<Target, Error> {
         // Same name, different file (the camera's counter wrapped around).
         dest = dir.join(format!("{stem}_{n}.{ext}"));
         n += 1;
+        while in_use(&dest) {
+            dest = dir.join(format!("{stem}_{n}.{ext}"));
+            n += 1;
+        }
     }
     Ok(Target::New(dest))
 }

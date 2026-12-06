@@ -1908,6 +1908,14 @@ fn save_settings(app: AppHandle, state: Shared, mut settings: Settings) -> CmdRe
     }
     settings.migrate();
     settings.save(&state.settings_path).map_err(err)?;
+    // Importing starts over only when what it does has changed: starting it
+    // over mid-import ran two at once, copying the same photos twice.
+    let import_changed = {
+        let now = state.settings.read();
+        now.inboxes != settings.inboxes
+            || now.import_to != settings.import_to
+            || now.parallel_copies != settings.parallel_copies
+    };
     state.lib.set_review(settings.review_sync);
     state.lib.set_bold_pets(settings.pets_bold);
     let new_backup = settings.backup_to != state.settings.read().backup_to;
@@ -1916,7 +1924,11 @@ fn save_settings(app: AppHandle, state: Shared, mut settings: Settings) -> CmdRe
         backup::now();
         let _ = app.emit("backup", state.backup.status(&state));
     }
-    restart_sync(&app, state.inner())
+    if import_changed {
+        restart_sync(&app, state.inner())
+    } else {
+        Ok(())
+    }
 }
 
 #[tauri::command(async)]

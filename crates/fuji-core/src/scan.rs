@@ -120,7 +120,7 @@ pub fn scan_source(
     // their ratings and albums.
     let gone: Vec<i64> = known
         .into_iter()
-        .filter(|(path, _)| really_gone(Path::new(path)))
+        .filter(|(path, _)| really_gone(Path::new(path), &root))
         .map(|(_, (id, _, _))| id)
         .collect();
     if lib.reviewing() {
@@ -594,25 +594,16 @@ pub fn found_file(path: &Path) -> Option<FoundFile> {
 
 /// True only when the system says the file doesn't exist: not for a share
 /// that can't be reached or a folder that can't be read.
-fn really_gone(path: &Path) -> bool {
+fn really_gone(path: &Path, root: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
         Ok(_) => false,
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => false,
-        // The file is missing. Make sure its folder is, or that the folder
-        // can be read and simply doesn't hold the file any more.
-        Err(_) => path
-            .parent()
-            .is_none_or(|dir| match std::fs::read_dir(dir) {
-                Ok(_) => true,
-                Err(e) => e.kind() == std::io::ErrorKind::NotFound && dir_gone(dir),
-            }),
+        // The file is missing, and so perhaps its folder and the folders
+        // above it (a whole folder deleted or moved away). Gone if the
+        // library folder itself can still be read: a share that has dropped
+        // out can't be, and then nothing is forgotten.
+        Err(_) => std::fs::read_dir(root).is_ok(),
     }
-}
-
-/// A folder is gone when it's missing and its parent can still be read.
-fn dir_gone(dir: &Path) -> bool {
-    dir.parent()
-        .is_some_and(|parent| std::fs::read_dir(parent).is_ok())
 }
 
 fn mtime_ms(md: &std::fs::Metadata) -> i64 {
@@ -658,7 +649,11 @@ pub fn list(dir: &Path) -> Listing {
             continue;
         };
         if kind.is_dir() {
-            if !skip_dir(&entry.file_name().to_string_lossy()) {
+            // A backup kept beside (or, by mistake, inside) the library is
+            // never taken for more photos.
+            if !skip_dir(&entry.file_name().to_string_lossy())
+                && !path.join(crate::backup::MARKER).exists()
+            {
                 dirs.push(path);
             }
         } else if let Some(k) = Kind::from_path(&path) {
@@ -1214,14 +1209,21 @@ mod tests {
         std::fs::create_dir_all(&day).unwrap();
         let kept = day.join("DSCF0001.JPG");
         std::fs::write(&kept, b"x").unwrap();
-        assert!(!really_gone(&kept));
+        let root = dir.path();
+        assert!(!really_gone(&kept, root));
         // Deleted file, deleted folder: gone.
-        assert!(really_gone(&day.join("DSCF0002.JPG")));
-        assert!(really_gone(&dir.path().join("2026/10-22/DSCF0003.JPG")));
+        assert!(really_gone(&day.join("DSCF0002.JPG"), root));
+        assert!(really_gone(&root.join("2026/10-22/DSCF0003.JPG"), root));
+        // A whole tree of folders deleted or moved away: gone too.
+        assert!(really_gone(
+            &root.join("Backup/Camera Roll/2025/IMG_0001.JPG"),
+            root
+        ));
         // A share that has vanished altogether: not gone, just unreachable.
-        assert!(!really_gone(Path::new(
-            "/no-such-share/Photos/2026/10-21/DSCF0004.JPG"
-        )));
+        assert!(!really_gone(
+            Path::new("/no-such-share/Photos/2026/10-21/DSCF0004.JPG"),
+            Path::new("/no-such-share/Photos")
+        ));
     }
 
     #[test]

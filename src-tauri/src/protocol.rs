@@ -166,8 +166,13 @@ pub fn handle(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>>
     if kind == "f" {
         return match crate::faces::crop(state, id) {
             Ok(jpeg) => image(jpeg, "image/jpeg", true),
+            // Its photo has gone from its folder: the next look drops it.
+            Err(fuji_core::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                crate::watch::look_soon();
+                status(StatusCode::NOT_FOUND)
+            }
             Err(e) => {
-                log::warn!("{path}: {e}");
+                log::warn!("face {id}: {e}");
                 status(StatusCode::SERVICE_UNAVAILABLE)
             }
         };
@@ -288,6 +293,18 @@ pub fn handle(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>>
 
     match bytes {
         Ok(bytes) => image(bytes, mime, true),
+        // The file has gone from its folder (deleted or moved outside the
+        // app): not asked for again, and the library is looked over so the
+        // photo goes from it too, rather than failing at every scroll.
+        Err(_) if !file.exists() && !state.reach.covers(&file) => {
+            remember_failure(id, mtime);
+            log::info!(
+                "{} is no longer in its folder; looking the library over",
+                file.display()
+            );
+            crate::watch::look_soon();
+            status(StatusCode::NOT_FOUND)
+        }
         Err(fuji_core::Error::Unsupported(_)) => status(StatusCode::UNSUPPORTED_MEDIA_TYPE),
         Err(fuji_core::Error::Io(e)) => {
             // Possibly the network: worth trying again later.

@@ -51,6 +51,15 @@ fn arriving(path: &Path, root: &Path) -> bool {
     })
 }
 
+/// Something noticed a photo gone from its folder: look the library over.
+static LOOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Asks for a quiet look over the library soon (a few seconds, so many
+/// asks at once make one look).
+pub fn look_soon() {
+    LOOK.store(true, Ordering::Relaxed);
+}
+
 pub fn spawn(app: AppHandle, state: Arc<AppState>) {
     std::thread::Builder::new()
         .name("fuji-watch".into())
@@ -116,6 +125,9 @@ fn run(app: AppHandle, state: Arc<AppState>) {
             }
         }
 
+        if LOOK.swap(false, Ordering::Relaxed) {
+            last_change.lock().get_or_insert_with(Instant::now);
+        }
         let due = last_change.lock().is_some_and(|t| t.elapsed() >= SETTLE);
         // A look already under way: wait for it, and look again after.
         if due && !state.scanning.load(Ordering::Acquire) {

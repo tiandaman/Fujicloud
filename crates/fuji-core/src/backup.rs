@@ -25,6 +25,24 @@ pub struct Report {
     pub failed: Vec<(PathBuf, String)>,
 }
 
+/// A file at the top of a backup folder saying what it is, so a library
+/// scan that comes across it (a backup kept inside the library) leaves it
+/// out instead of showing every photo twice.
+pub const MARKER: &str = ".fujicloud-backup";
+
+/// Marks `dest` as a backup folder (see [`MARKER`]).
+pub fn mark(dest: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dest)?;
+    let marker = dest.join(MARKER);
+    if !marker.exists() {
+        fs::write(
+            marker,
+            "Fujicloud backup: copies of the library's photos. Fujicloud never shows this folder as part of a library.\n",
+        )?;
+    }
+    Ok(())
+}
+
 /// The folder inside the backup that mirrors `source`: its name, or for a
 /// share's root (`\\SHIELD\Samsung_T7`) the whole path made into a name.
 pub fn folder_for(source: &Path) -> String {
@@ -69,7 +87,10 @@ pub fn plan(source: &Path, dest: &Path) -> std::io::Result<Vec<Job>> {
             let rel = rel.join(&name);
             let kind = entry.file_type()?;
             if kind.is_dir() {
-                if !scan::skip_dir(&name.to_string_lossy()) {
+                // Never a backup into itself.
+                if !scan::skip_dir(&name.to_string_lossy())
+                    && !source.join(&rel).join(MARKER).exists()
+                {
                     dirs.push(rel);
                 }
                 continue;
@@ -114,6 +135,13 @@ pub fn run(jobs: &[Job], progress: &dyn Fn(usize, usize), keep_going: &dyn Fn() 
             Ok(()) => {
                 report.copied += 1;
                 report.bytes += job.size;
+            }
+            // Deleted or moved since the pass began: nothing to back up.
+            Err(Error::Io(e)) if !job.src.exists() => {
+                log::info!(
+                    "backup: {} went before it was copied ({e})",
+                    job.src.display()
+                );
             }
             Err(e) => report.failed.push((job.src.clone(), e.to_string())),
         }
@@ -463,6 +491,22 @@ mod tests {
             (again.same, again.repaired.len(), again.different.len()),
             (1, 0, 1)
         );
+    }
+
+    /// A backup kept inside the library folder (a mistake that's easy to
+    /// make) is never shown as more photos, nor backed up into itself.
+    #[test]
+    fn a_backup_inside_the_library_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = dir.path().join("Photos");
+        write(&lib.join("2026/DSCF0001.JPG"), b"jpeg");
+        let inside = lib.join("Fujicloud Backup");
+        mark(&inside).unwrap();
+        write(&inside.join("Photos/2026/DSCF0001.JPG"), b"jpeg");
+        let names: Vec<_> = scan::walk(&lib).into_iter().map(|f| f.path).collect();
+        assert_eq!(names, vec![lib.join("2026/DSCF0001.JPG")]);
+        let jobs = plan(&lib, &dir.path().join("Elsewhere")).unwrap();
+        assert_eq!(jobs.len(), 1, "{jobs:?}");
     }
 
     /// Everyday changes reach the backup: a rating saved in a sidecar (same

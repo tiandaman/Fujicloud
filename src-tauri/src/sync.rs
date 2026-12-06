@@ -100,6 +100,15 @@ struct Waiting {
     tries: u32,
 }
 
+/// One import at a time: when settings change, the new one waits for the
+/// one before to finish the photo it's on, rather than both copying the
+/// same photos at once (and both showing their progress).
+static RUNNING: Mutex<()> = Mutex::new(());
+
+/// Library files a copy under way is about to write: no other copy takes
+/// the same name meanwhile.
+static RESERVED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 fn run(
     app: AppHandle,
     state: Arc<AppState>,
@@ -108,6 +117,10 @@ fn run(
     rx: mpsc::Receiver<notify::Event>,
     stop: Arc<AtomicBool>,
 ) {
+    let _one = RUNNING.lock();
+    if stop.load(Ordering::Relaxed) {
+        return;
+    }
     let workers = state.settings.read().parallel_copies.clamp(1, 16);
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(workers)
@@ -245,8 +258,13 @@ fn run(
         // RAW before JPEG keeps pairs together in one batch more often, and
         // sorting by name keeps the copy order predictable.
         ready.sort();
-        status.total = ready.len();
-        status.done = 0;
+        // Counted from when copying began until there's nothing left, across
+        // batches: photos still arriving (a card being copied, iCloud still
+        // downloading) add to the total; what's done never goes back.
+        if status.copying == 0 && status.done >= status.total {
+            (status.done, status.total) = (0, 0);
+        }
+        status.total += ready.len();
         status.copying = ready.len();
         status.error = None;
         let _ = app.emit("sync", &status);
@@ -259,7 +277,7 @@ fn run(
             .sum();
         let started = Instant::now();
         let (imported, failed) =
-            pool.install(|| import_batch(&app, &state, &inboxes, &files, &library, &status));
+            pool.install(|| import_batch(&app, &state, &inboxes, &files, &library, &status, &stop));
         log::info!(
             "import: {} of {} to {} in {} ({} for {} MB, {} at a time); {} to try again",
             imported,
@@ -292,8 +310,14 @@ fn run(
             crate::texts::spawn(app.clone(), state.clone());
             crate::backup::soon();
         }
-        status.copying = 0;
-        status.done = status.total;
+        status.done += files.len();
+        // Still arriving (not just waiting to try again): keep counting on
+        // from here rather than starting at 0 for the next batch.
+        let arriving = pending.values().filter(|w| w.tries == 0).count();
+        status.copying = arriving.min(1);
+        if arriving == 0 {
+            status.done = status.total;
+        }
         let _ = app.emit("sync", &status);
     }
 }
@@ -318,6 +342,7 @@ fn import_batch(
     files: &[PathBuf],
     library: &Path,
     status: &SyncStatus,
+    stop: &AtomicBool,
 ) -> (usize, Vec<PathBuf>) {
     let source = match state.lib.source_for(library) {
         Ok(Some(s)) => s,
@@ -336,12 +361,16 @@ fn import_batch(
     let landed: Vec<PathBuf> = files
         .par_iter()
         .filter_map(|file| {
+            // Settings changed: leave the rest to the import taking over.
+            if stop.load(Ordering::Relaxed) {
+                return None;
+            }
             let result = fuji_core::guard(|| import_one(state, file, library));
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
             let _ = app.emit(
                 "sync",
                 SyncStatus {
-                    done: n,
+                    done: status.done + n,
                     copying: files.len() - n,
                     ..status.clone()
                 },
@@ -360,7 +389,17 @@ fn import_batch(
                     (!state.lib.contains(&dest).unwrap_or(false) || was_new).then_some(dest)
                 }
                 Err(e) => {
-                    log::warn!("import {}: {e}", file.display());
+                    let text = e.to_string();
+                    if text.contains("os error 32") || text.contains("os error 33") {
+                        // Another program (OneDrive, iCloud still downloading
+                        // it, a photo viewer) has the file open: it waits.
+                        log::info!(
+                            "import: {} is open in another program; trying again shortly",
+                            file.display()
+                        );
+                    } else {
+                        log::warn!("import {}: {text}", file.display());
+                    }
                     failed.lock().push(file.clone());
                     None
                 }
@@ -390,7 +429,28 @@ fn import_one(
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs() as i64);
-    let (dest, was_new) = match ingest::target(file, library)? {
+    let target = {
+        let mut reserved = RESERVED.lock();
+        let target = ingest::target_avoiding(file, library, &|p| reserved.iter().any(|r| r == p))?;
+        if let ingest::Target::New(dest) = &target {
+            reserved.push(dest.clone());
+        }
+        target
+    };
+    // Given up when the copy is done, whichever way it went.
+    struct Release(Option<PathBuf>);
+    impl Drop for Release {
+        fn drop(&mut self) {
+            if let Some(dest) = self.0.take() {
+                RESERVED.lock().retain(|r| *r != dest);
+            }
+        }
+    }
+    let _release = Release(match &target {
+        ingest::Target::New(dest) => Some(dest.clone()),
+        ingest::Target::Exists(_) => None,
+    });
+    let (dest, was_new) = match target {
         ingest::Target::Exists(dest) => (dest, false),
         ingest::Target::New(dest) => {
             let kind = Kind::from_path(file).expect("inboxes only queue photos");

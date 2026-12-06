@@ -275,6 +275,8 @@ export interface LogEntry {
   at: string;
   problem: boolean;
   text: string;
+  /** How many of this kind it stands for (the same problem with other files). */
+  times?: number;
 }
 
 export interface Health {

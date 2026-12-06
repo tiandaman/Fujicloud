@@ -7,7 +7,93 @@ use std::path::Path;
 
 use parking_lot::Mutex;
 
-struct FileLog(Mutex<File>);
+struct FileLog {
+    file: Mutex<File>,
+    repeats: Mutex<Repeats>,
+}
+
+/// How many times the same kind of message is written in [`WINDOW`] before
+/// the rest are only counted: a missing folder makes the same warning for
+/// every photo in it, and one line saying how many says it better.
+const SAME_ALLOWED: u32 = 3;
+const WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Messages of the same kind (see [`kind_of`]) seen lately.
+#[derive(Default)]
+struct Repeats(std::collections::HashMap<String, Seen>);
+
+struct Seen {
+    since: std::time::Instant,
+    written: u32,
+    held_back: u32,
+    level: log::Level,
+    last: String,
+}
+
+/// A message with what varies taken out (file paths, numbers), so the same
+/// problem with a thousand photos is one kind.
+fn kind_of(text: &str) -> String {
+    text.split_whitespace()
+        .map(|w| {
+            if w.contains('\\') || w.contains('/') {
+                "<path>".to_owned()
+            } else {
+                w.chars()
+                    .map(|c| if c.is_ascii_digit() { '#' } else { c })
+                    .collect()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+impl Repeats {
+    /// Whether to write this message, and the summaries of kinds whose
+    /// window has passed with messages held back.
+    fn note(&mut self, level: log::Level, text: &str) -> (bool, Vec<(log::Level, String)>) {
+        let now = std::time::Instant::now();
+        let mut summaries = Vec::new();
+        self.0.retain(|_, seen| {
+            if now.duration_since(seen.since) < WINDOW {
+                return true;
+            }
+            if seen.held_back > 0 {
+                summaries.push((seen.level, summary(seen)));
+            }
+            false
+        });
+        let seen = self.0.entry(kind_of(text)).or_insert_with(|| Seen {
+            since: now,
+            written: 0,
+            held_back: 0,
+            level,
+            last: String::new(),
+        });
+        seen.last = text.to_owned();
+        if seen.written < SAME_ALLOWED {
+            seen.written += 1;
+            (true, summaries)
+        } else {
+            seen.held_back += 1;
+            if seen.held_back == 1 {
+                summaries.push((
+                    level,
+                    "…the same again for other files: further ones are counted, not each written (a summary follows)".to_owned(),
+                ));
+            }
+            (false, summaries)
+        }
+    }
+}
+
+fn summary(seen: &Seen) -> String {
+    format!(
+        "…and {} more like that in {} min, the last: {}",
+        seen.held_back,
+        WINDOW.as_secs() / 60,
+        seen.last
+    )
+}
 
 impl log::Log for FileLog {
     fn enabled(&self, m: &log::Metadata) -> bool {
@@ -23,17 +109,21 @@ impl log::Log for FileLog {
 
     fn log(&self, r: &log::Record) {
         if self.enabled(r.metadata()) {
-            let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-            let _ = writeln!(
-                self.0.lock(),
-                "{}",
-                line(&now.to_string(), r.level(), &r.args().to_string())
-            );
+            let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+            let text = r.args().to_string();
+            let (write, summaries) = self.repeats.lock().note(r.level(), &text);
+            let mut file = self.file.lock();
+            for (level, summary) in summaries {
+                let _ = writeln!(file, "{}", line(&now, level, &summary));
+            }
+            if write {
+                let _ = writeln!(file, "{}", line(&now, r.level(), &text));
+            }
         }
     }
 
     fn flush(&self) {
-        let _ = self.0.lock().flush();
+        let _ = self.file.lock().flush();
     }
 }
 
@@ -58,6 +148,9 @@ pub struct Entry {
     pub at: String,
     pub problem: bool,
     pub text: String,
+    /// How many of this kind (see [`kind_of`]) are shown as this one: the
+    /// newest stands for the rest.
+    pub times: usize,
 }
 
 /// Picks the warnings and problems out of the log's text, oldest first.
@@ -98,6 +191,7 @@ fn problems(text: &str) -> Vec<Entry> {
                 at: l[..19].to_owned(),
                 problem,
                 text: rest[word.len()..].trim().to_owned(),
+                times: 1,
             });
         }
     }
@@ -116,8 +210,26 @@ pub fn recent(dir: &Path, most: usize) -> Vec<Entry> {
     }
     let mut found = problems(&String::from_utf8_lossy(&text));
     found.reverse();
-    found.truncate(most);
-    found
+    group(found, most)
+}
+
+/// The newest of each kind, with how many there were (older logs wrote the
+/// same warning for every file in a folder).
+fn group(newest_first: Vec<Entry>, most: usize) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for entry in newest_first {
+        let kind = kind_of(&entry.text);
+        match at.get(&kind) {
+            Some(&i) => out[i].times += 1,
+            None if out.len() < most => {
+                at.insert(kind, out.len());
+                out.push(entry);
+            }
+            None => {}
+        }
+    }
+    out
 }
 
 pub fn init(dir: &Path, version: &str) {
@@ -138,7 +250,12 @@ pub fn init(dir: &Path, version: &str) {
         &file,
         "\n======== Fujicloud {version} opened {started} ========"
     );
-    if log::set_boxed_logger(Box::new(FileLog(Mutex::new(file)))).is_ok() {
+    if log::set_boxed_logger(Box::new(FileLog {
+        file: Mutex::new(file),
+        repeats: Mutex::default(),
+    }))
+    .is_ok()
+    {
         log::set_max_level(log::LevelFilter::Info);
     }
     let default = std::panic::take_hook();
@@ -314,5 +431,64 @@ mod reading {
         );
         assert!(found[1].problem);
         assert_eq!(found[1].text, "problem in a worker: boom");
+    }
+}
+
+#[cfg(test)]
+mod repeats {
+    use super::*;
+
+    #[test]
+    fn the_same_problem_with_many_files_is_one_kind() {
+        let a = r"couldn't show \\NAS\Photos\Camera Roll\IMG_4334.JPG (t): The system cannot find the file specified. (os error 2)";
+        let b = r"couldn't show \\NAS\Photos\Camera Roll\IMG_5316.HEIC (t): The system cannot find the file specified. (os error 2)";
+        assert_eq!(kind_of(a), kind_of(b));
+        assert_ne!(kind_of(a), kind_of("network: the library can't be reached"));
+    }
+
+    #[test]
+    fn repeats_are_counted_not_written() {
+        let mut r = Repeats::default();
+        let msg = |n: u32| format!(r"import C:\Pictures\IMG_{n}.JPG: in use (os error 32)");
+        let written: Vec<bool> = (0..10)
+            .map(|n| r.note(log::Level::Warn, &msg(n)).0)
+            .collect();
+        assert_eq!(
+            written,
+            [
+                true, true, true, false, false, false, false, false, false, false
+            ]
+        );
+        assert_eq!(r.0.values().next().unwrap().held_back, 7);
+        // Another kind isn't held back by it.
+        assert!(
+            r.note(log::Level::Warn, "backup: the drive can't be reached")
+                .0
+        );
+    }
+
+    #[test]
+    fn recent_problems_show_each_kind_once_with_a_count() {
+        let entry = |text: &str| Entry {
+            at: "2026-12-05 18:33:52".into(),
+            problem: false,
+            text: text.into(),
+            times: 1,
+        };
+        let grouped = group(
+            vec![
+                entry(r"couldn't show \\NAS\a\IMG_1.JPG (t): not found"),
+                entry("network: slow"),
+                entry(r"couldn't show \\NAS\a\IMG_2.JPG (t): not found"),
+                entry(r"couldn't show \\NAS\a\IMG_3.JPG (t): not found"),
+            ],
+            10,
+        );
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped[0].times, 3);
+        assert!(
+            grouped[0].text.contains("IMG_1"),
+            "the newest stands for them"
+        );
     }
 }
